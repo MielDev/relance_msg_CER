@@ -1,18 +1,17 @@
 <?php
 // connexion.php
-function connexionBDD() {
-    $host = '127.0.0.1';
-$dbname = 'cloudexpert';
-$username = 'cloudexpertremote';
-$password = 'mpompompo';
+require_once __DIR__ . '/config.php';
+
+function connexionBDD(): PDO {
     try {
-        $pdo = new PDO("mysql:host=$host;dbname=$dbname;charset=utf8", $username, $password);
-        $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+        $dsn = "mysql:host=" . DB_HOST . ";dbname=" . DB_NAME . ";charset=" . DB_CHARSET;
+        $pdo = new PDO($dsn, DB_USER, DB_PASS);
+        $pdo->setAttribute(PDO::ATTR_ERRMODE,        PDO::ERRMODE_EXCEPTION);
+        $pdo->setAttribute(PDO::ATTR_EMULATE_PREPARES, false);
         return $pdo;
-    } catch(PDOException $e) {
-        // Gestion des erreurs de connexion
-        error_log("Erreur de connexion à la base de données : " . $e->getMessage());
-        die("Erreur de connexion à la base de données. Veuillez réessayer plus tard.");
+    } catch (PDOException $e) {
+        error_log("Erreur de connexion BDD : " . $e->getMessage());
+        http_response_code(500);
+        die("Erreur interne. Veuillez réessayer plus tard.");
     }
 }
-?>

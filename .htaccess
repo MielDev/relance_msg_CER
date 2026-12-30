@@ -1,0 +1,17 @@
+# Interdire l'accès direct aux fichiers sensibles
+<FilesMatch "^(config\.php|connexion\.php|blocked_ips\.txt|blocked_ips_info\.json)$">
+    Order allow,deny
+    Deny from all
+</FilesMatch>
+
+# Désactiver l'affichage des erreurs PHP
+php_flag display_errors off
+
+# Empêcher la navigation dans les répertoires
+Options -Indexes
+
+# Empêcher l'accès aux fichiers .git
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+    RewriteRule ^\.git/ - [F,L]
+</IfModule>

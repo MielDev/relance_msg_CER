@@ -1,33 +1,26 @@
 <?php
-
-// Activer le mode de débogage PHP
-ini_set('display_errors', 1);
-ini_set('display_startup_errors', 1);
+ini_set('display_errors', 0);
+ini_set('display_startup_errors', 0);
 error_reporting(E_ALL);
 
-// Ajouter cette fonction avant son utilisation
-function getClientIP() {
-    if (!empty($_SERVER['HTTP_CLIENT_IP'])) {
-        $ip = $_SERVER['HTTP_CLIENT_IP'];
-    } elseif (!empty($_SERVER['HTTP_X_FORWARDED_FOR'])) {
-        $ip = $_SERVER['HTTP_X_FORWARDED_FOR'];
-    } else {
-        $ip = $_SERVER['REMOTE_ADDR'];
-    }
-    return filter_var($ip, FILTER_VALIDATE_IP);
+session_start();
+require_once __DIR__ . '/connexion.php';
+
+$current_utc_time = date('Y-m-d H:i:s');
+$user_login = $_SESSION['user_login'] ?? 'Visiteur';
+
+// IP : on utilise uniquement REMOTE_ADDR (non falsifiable côté client)
+$ip = filter_var($_SERVER['REMOTE_ADDR'] ?? '', FILTER_VALIDATE_IP) ?: '0.0.0.0';
+
+// Génération du token CSRF si absent
+if (empty($_SESSION['csrf_token'])) {
+    $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
 }
 
-session_start();
-$current_utc_time = date('Y-m-d H:i:s');
-$user_login = isset($_SESSION['user_login']) ? $_SESSION['user_login'] : 'Visiteur';
-
-// Vérification du blocage IP
-$ip = getClientIP();
-$blocked_ips_file = 'blocked_ips.txt';
-
-if (file_exists($blocked_ips_file)) {
-    $blocked_ips = file_get_contents($blocked_ips_file);
-    if (strpos($blocked_ips, $ip) !== false) {
+// Vérification du blocage IP (comparaison exacte, ligne par ligne)
+if (file_exists(BLOCKED_IPS_FILE)) {
+    $blocked_ips = file(BLOCKED_IPS_FILE, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES);
+    if (in_array($ip, $blocked_ips, true)) {
         ?>
         <!DOCTYPE html>
         <html lang="fr">
@@ -263,16 +256,7 @@ if (file_exists($blocked_ips_file)) {
     }
 }
 // Connexion à la base de données
-$host = '127.0.0.1';
-$dbname = 'cloudexpert';
-$username = 'cloudexpertremote';
-$password = 'mpompompo';
-try {
-    $pdo = new PDO("mysql:host=$host;dbname=$dbname;charset=utf8", $username, $password);
-    $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
-} catch(PDOException $e) {
-    die("Erreur de connexion : " . $e->getMessage());
-}
+$pdo = connexionBDD();
 
 // Récupérer la liste des Clients
 $stmt_clients = $pdo->query("SELECT id, username, username, interresser_par, sexe FROM Clients");
@@ -350,688 +334,521 @@ $conversations_filtrees = $stmt->fetchAll(PDO::FETCH_ASSOC);
 <html lang="fr">
 <head>
     <meta charset="UTF-8">
-    <title>Création de Conversation</title>
-    <!-- Inclure jQuery -->
-    <script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
-    
-    <!-- Inclure Select2 -->
-    <link href="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/css/select2.min.css" rel="stylesheet" />
-    <script src="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/js/select2.min.js"></script>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CER — Gestion des Conversations</title>
 
-     <!-- CSS -->
+    <!-- CSS -->
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
     <link href="https://cdn.datatables.net/1.13.7/css/dataTables.bootstrap5.min.css" rel="stylesheet">
-    <link href="https://cdn.datatables.net/buttons/2.4.2/css/buttons.bootstrap5.min.css" rel="stylesheet">
     <link href="https://cdn.datatables.net/responsive/2.5.0/css/responsive.bootstrap5.min.css" rel="stylesheet">
     <link href="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/css/select2.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/select2-bootstrap-5-theme@1.3.0/dist/select2-bootstrap-5-theme.min.css" rel="stylesheet">
     <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
-    
     <link href="styles.css" rel="stylesheet">
-    
-    <!-- <style>
-        .container {
-            max-width: 800px;
-            margin: 0 auto;
-            padding: 20px;
-        }
-    </style> -->
 </head>
-<body class="bg-light">
-    
-<div class="container">
-    <div class="form-container">
-        <div class="form-header">
-            <h1 class="mb-0">
-                <i class="fas fa-comments me-2"></i>
-                Créer une Nouvelle Conversation
-            </h1>
+<body>
+
+<!-- ══════════════ HEADER ══════════════ -->
+<header class="app-header">
+    <div class="app-header-inner">
+        <div class="app-logo">
+            <div class="logo-icon"><i class="fas fa-comments"></i></div>
+            <span>CER <b>Conversations</b></span>
+        </div>
+        <nav class="app-nav">
+            <button class="nav-tab active" data-tab="tab-relance">
+                <i class="fas fa-bolt"></i> Relances
+            </button>
+            <button class="nav-tab" data-tab="tab-conversations">
+                <i class="fas fa-list"></i> Toutes les Conversations
+            </button>
+            <button class="nav-tab" data-tab="tab-create">
+                <i class="fas fa-plus-circle"></i> Nouvelle Conversation
+            </button>
+        </nav>
+    </div>
+</header>
+
+<?php if (isset($_GET['success'])): ?>
+<div class="toast-success" id="toastSuccess">
+    <i class="fas fa-check-circle"></i> Action effectuée avec succès !
+</div>
+<?php endif; ?>
+
+<div class="main-content">
+
+    <!-- ══════════════ ONGLET RELANCES ══════════════ -->
+    <section class="tab-section active" id="tab-relance">
+
+        <div class="section-title">
+            <div class="title-icon" style="background: linear-gradient(135deg,#eb3349,#f45c43);">
+                <i class="fas fa-bolt"></i>
+            </div>
+            <div>
+                <h2>Conversations à Relancer</h2>
+                <p>Conversations sans réponse depuis un certain temps</p>
+            </div>
         </div>
 
-        <form id="conversationForm" action="traitement_conversation.php" method="post">
-            <!-- Section Clients -->
-            <div class="form-section">
-                <div class="form-section-title">
-                    <i class="fas fa-users"></i>
-                    Sélection des Clients
+        <!-- Stats chips -->
+        <div class="stats-row">
+            <div class="stat-chip">
+                <div class="chip-icon" style="background:linear-gradient(135deg,#667eea,#764ba2);">
+                    <i class="fas fa-comments"></i>
                 </div>
-                
-                <div class="row g-3">
-                    <div class="col-md-6">
-                        <label class="form-label">
-                            <i class="fas fa-venus-mars me-1"></i>
-                            Filtrer par sexe
-                        </label>
-                        <select id="clientSexeFilter" class="form-select">
-                            <option value="">Tous les sexes</option>
-                            <option value="Femme">Femme</option>
-                            <option value="Homme">Homme</option>
-                        </select>
-                    </div>
-
-                    <div class="col-md-6">
-                        <label class="form-label">
-                            <i class="fas fa-heart me-1"></i>
-                            Filtrer par préférence
-                        </label>
-                        <select id="clientInterestFilter" class="form-select">
-                            <option value="">Toutes les préférences</option>
-                            <option value="Femme">Intéressé par les femmes</option>
-                            <option value="Homme">Intéressé par les hommes</option>
-                            <option value="Tous">Intéressé par tous</option>
-                        </select>
-                    </div>
-
-                    <div class="col-12">
-                        <label class="form-label">
-                            <i class="fas fa-user-check me-1"></i>
-                            Sélectionner les Clients
-                        </label>
-                        <select id="clientSelect" name="client_id[]" class="form-select select2-multiple" required multiple>
-                            <?php foreach($Clients as $client): ?>
-                                <option value="<?= htmlspecialchars($client['id']) ?>" 
-                                        data-interesse="<?= htmlspecialchars($client['interresser_par']) ?>"
-                                        data-sexe="<?= htmlspecialchars($client['sexe']) ?>">
-                                    <?= htmlspecialchars($client['username']) ?>
-                                </option>
-                            <?php endforeach; ?>
-                        </select>
-                    </div>
+                <div>
+                    <div class="chip-value"><?= count($conversations_filtrees) ?></div>
+                    <div class="chip-label">À relancer</div>
                 </div>
             </div>
-
-            <!-- Section Profils Fictifs -->
-            <div class="form-section">
-                <div class="form-section-title">
-                    <i class="fas fa-user-circle"></i>
-                    Sélection du Profil Fictif
+            <div class="stat-chip">
+                <div class="chip-icon" style="background:linear-gradient(135deg,#eb3349,#f45c43);">
+                    <i class="fas fa-fire"></i>
                 </div>
-
-                <div class="row g-3">
-                    <div class="col-md-6">
-                        <label class="form-label">
-                            <i class="fas fa-filter me-1"></i>
-                            Filtrer par sexe
-                        </label>
-                        <select id="sexeFilter" class="form-select">
-                            <option value="">Tous les profils</option>
-                            <option value="Femme">Femme</option>
-                            <option value="Homme">Homme</option>
-                        </select>
-                    </div>
-
-                    <div class="col-md-6">
-                        <label class="form-label">
-                            <i class="fas fa-user-circle me-1"></i>
-                            Profil Fictif
-                        </label>
-                        <select id="profilFictifSelect" name="profil_fictif_id" class="form-select select2-single" required>
-                            <option value="">Sélectionnez un profil fictif</option>
-                            <?php foreach($profils_fictifs as $profil): ?>
-                                <option value="<?= htmlspecialchars($profil['id']) ?>" 
-                                        data-sexe="<?= htmlspecialchars($profil['sexe']) ?>">
-                                    <?= htmlspecialchars($profil['username']) ?>
-                                </option>
-                            <?php endforeach; ?>
-                        </select>
-                    </div>
+                <div>
+                    <div class="chip-value"><?= count(array_filter($conversations_filtrees, fn($c) => $c['minutes_depuis_message'] > 120)) ?></div>
+                    <div class="chip-label">Urgentes (+2h)</div>
                 </div>
             </div>
-
-            <!-- Section Message -->
-            <div class="form-section">
-                <div class="form-section-title">
-                    <i class="fas fa-envelope"></i>
-                    Message Initial
+            <div class="stat-chip">
+                <div class="chip-icon" style="background:linear-gradient(135deg,#f7971e,#ffd200);">
+                    <i class="fas fa-clock"></i>
                 </div>
-
-                <div class="form-group">
-                    <textarea name="contenu_message" rows="5" class="form-control" 
-                              placeholder="Écrivez votre message initial ici..." required></textarea>
+                <div>
+                    <div class="chip-value"><?= $intervalle_selectionne >= 60 ? round($intervalle_selectionne/60).'h' : $intervalle_selectionne.'min' ?></div>
+                    <div class="chip-label">Filtre actuel</div>
                 </div>
             </div>
+        </div>
 
-            <input type="hidden" name="expediteur_type" value="moderateur">
-            
-            <div class="text-center mt-4">
-                <button type="submit" class="btn btn-submit btn-lg">
-                    <i class="fas fa-paper-plane me-2"></i>
-                    Créer la Conversation
+        <!-- Filtre intervalle -->
+        <form method="GET" action="">
+            <div class="filter-bar">
+                <label for="intervalle"><i class="fas fa-clock"></i> Dernier message depuis :</label>
+                <select name="intervalle" id="intervalle" class="form-select">
+                    <?php foreach ($intervalles as $minutes => $libelle): ?>
+                        <option value="<?= $minutes ?>" <?= $minutes == $intervalle_selectionne ? 'selected' : '' ?>>
+                            <?= htmlspecialchars($libelle) ?>
+                        </option>
+                    <?php endforeach; ?>
+                </select>
+                <button type="submit" class="btn-filter">
+                    <i class="fas fa-filter"></i> Filtrer
                 </button>
-            </div>
-        </form>
-    </div>
-</div>
-
-    
-<!-- Après le formulaire de création de conversation, ajoutez ce code -->
- 
-<div class="container mt-4">
-    <h2 class="text-center mb-4">Gestion des Conversations</h2>
-    
-    <div class="table-responsive">
-        <table id="conversationsTable" class="table table-striped table-bordered">
-            <thead>
-                <tr>
-                    <th>ID</th>
-                    <th>Client</th>
-                    <th>Profil Fictif</th>
-                    <th>Statut</th>
-                    <th>Dernier Message</th>
-                    <th>Expéditeur</th>
-                    <th>Date Dernier Message</th>
-                    <!-- <th>Actions</th> -->
-                </tr>
-            </thead>
-            <tbody>
-                <?php foreach($Conversations as $conversation): ?>
-                <tr>
-                    <td><?= htmlspecialchars($conversation['conversation_id']) ?></td>
-                    <td><?= htmlspecialchars($conversation['username_client']) ?></td>
-                    <td><?= htmlspecialchars($conversation['username_profil_fictif']) ?></td>
-                    <td>
-                        <span class="status-badge <?= $conversation['status'] === 'active' ? 'status-active' : 'status-inactive' ?>">
-                            <?= htmlspecialchars($conversation['status']) ?>
-                        </span>
-                    </td>
-                  
-                               <td style="white-space: pre-wrap;">
-    <?= htmlspecialchars($conversation['dernier_message'] ?? 'Aucun message') ?>
-</td>
-                    <td><?= htmlspecialchars($conversation['dernier_expediteur_type'] ?? 'N/A') ?></td>
-                    <td data-order="<?= strtotime($conversation['date_dernier_message'] ?? '') ?>">
-                        <?= $conversation['date_dernier_message'] ? date('d/m/Y H:i', strtotime($conversation['date_dernier_message'])) : 'N/A' ?>
-                    </td>
-
-                    <!-- <td>
-                        <div class="action-buttons">
-                            <form action="relancer_conversation.php" method="post" class="relance-form">
-                                <input type="hidden" name="conversation_id" value="<?= $conversation['conversation_id'] ?>">
-                                <textarea name="message_relance" class="relance-textarea" rows="2" placeholder="Message de relance" require></textarea>
-                                <button type="submit" class="btn btn-primary btn-sm">
-                                    <i class="fas fa-paper-plane"></i> Relancer
-                                </button>
-                                <button type="button" class="btn btn-info btn-sm view-details" data-id="<?= $conversation['conversation_id'] ?>">
-                                    <i class="fas fa-eye"></i> Voir
-                                </button>
-                            </form>
-                        </div>
-                    </td> -->
-                </tr>
-                <?php endforeach; ?>
-            </tbody>
-        </table>
-    </div>
-</div>
-
-
-
-<div class="container py-4">
-    <div class="card">
-        <div class="card-header d-flex justify-content-between align-items-center">
-            <h2 class="mb-0">Messages par Intervalle de Temps</h2>
-            <div class="btn-group">
-                <button class="btn btn-light" id="refreshButton">
+                <button type="button" class="btn-refresh" id="refreshButton">
                     <i class="fas fa-sync-alt"></i> Actualiser
                 </button>
             </div>
-        </div>
-        
-        <div class="card-body">
-            <!-- Formulaire de sélection d'intervalle -->
-            <form method="GET" class="mb-4">
-                <div class="row align-items-end">
-                    <div class="col-md-8">
-                        <label for="intervalle" class="form-label">
-                            <i class="fas fa-clock"></i> Afficher les Conversations avec un dernier message depuis :
-                        </label>
-                        <select name="intervalle" id="intervalle" class="form-select select2">
-                            <?php foreach($intervalles as $minutes => $libelle): ?>
-                                <option value="<?= $minutes ?>" <?= $minutes == $intervalle_selectionne ? 'selected' : '' ?>>
-                                    <?= $libelle ?>
-                                </option>
-                            <?php endforeach; ?>
-                        </select>
-                    </div>
-                    <div class="col-md-4">
-                        <button type="submit" class="btn btn-primary w-100">
-                            <i class="fas fa-filter"></i> Filtrer
-                        </button>
-                    </div>
-                </div>
-            </form>
+        </form>
 
-            <div class="table-responsive">
-                <table id="messagesTable" class="table table-hover">
-                    <thead>
-                        <tr>
-                            <th>ID</th>
-                            <th>Client</th>
-                            <th>Profil Fictif</th>
-                            <th>Dernier Message</th>
-                            <th>Expéditeur</th>
-                            <th>Date Dernier Message</th>
-                            <th>Temps Écoulé</th>
-                            <th>Actions</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        <?php if (empty($conversations_filtrees)): ?>
+        <!-- Tableau relances -->
+        <div class="card">
+            <div class="card-body" style="padding:0;">
+                <div class="table-wrapper">
+                    <table id="messagesTable" class="table">
+                        <thead>
                             <tr>
-                                <td colspan="8" class="text-center py-4">
-                                    <i class="fas fa-inbox fa-2x mb-2 text-muted"></i>
-                                    <p class="mb-0">Aucune conversation trouvée</p>
+                                <th>#</th>
+                                <th>Client</th>
+                                <th>Profil Fictif</th>
+                                <th>Dernier Message</th>
+                                <th>Expéditeur</th>
+                                <th>Date</th>
+                                <th>Temps écoulé</th>
+                                <th>Relancer</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <?php if (empty($conversations_filtrees)): ?>
+                            <tr>
+                                <td colspan="8" style="text-align:center; padding:3rem; color:#718096;">
+                                    <i class="fas fa-inbox" style="font-size:2rem; display:block; margin-bottom:.5rem; opacity:.4;"></i>
+                                    Aucune conversation à relancer pour cet intervalle
                                 </td>
                             </tr>
-                        <?php else: ?>
-                            <?php foreach($conversations_filtrees as $conversation): ?>
-                                <tr class="<?= $conversation['minutes_depuis_message'] > 120 ? 'expired' : '' ?>">
-                                    <td><?= htmlspecialchars($conversation['conversation_id']) ?></td>
-                                    <td>
-                                        <i class="fas fa-user"></i> 
-                                        <?= htmlspecialchars($conversation['username_client']) ?>
-                                    </td>
-                                    <td>
-                                        <i class="fas fa-user-circle"></i>
-                                        <?= htmlspecialchars($conversation['username_profil_fictif']) ?>
-                                    </td>
-                                   <td style="white-space: pre-wrap;">
-    <?= htmlspecialchars($conversation['dernier_message'] ?? 'Aucun message') ?>
-</td>
-                                    <td>
-                                        <i class="fas <?= $conversation['dernier_expediteur_type'] == 'client' ? 'fa-user' : 'fa-robot' ?>"></i>
-                                        <?= htmlspecialchars($conversation['dernier_expediteur_type'] ?? 'N/A') ?>
-                                    </td>
-                                    <td>
-                                        <?php 
-                                            $date = new DateTime($conversation['date_dernier_message']);
-                                            echo $date->format('d/m/Y H:i');
-                                        ?>
-                                    </td>
-                                    <td>
-                                        <?php
-                                            $minutes = $conversation['minutes_depuis_message'];
-                                            $badgeClass = $minutes > 120 ? 'minutes-danger' : 
-                                                        ($minutes > 60 ? 'minutes-warning' : 'minutes-normal');
-                                        ?>
-                                        <span class="minutes-badge <?= $badgeClass ?>">
-                                            <?= $minutes ?> min
-                                        </span>
-                                    </td>
-                                    <td>
-                                        <div class="relance-form">
-                                            <form action="relancer_conversation.php" method="post">
-                                                <input type="hidden" name="conversation_id" value="<?= $conversation['conversation_id'] ?>">
-                                               <textarea 
-    name="message_relance" 
-    class="relance-textarea" 
-    placeholder="Message de relance..."
-    required
-    minlength="2"
-></textarea>
-                                                <div class="action-buttons">
-                                                    <button type="submit" class="btn btn-primary btn-sm">
-                                                        <i class="fas fa-paper-plane"></i> Relancer
-                                                    </button>
-                                                    <!-- <button type="button" class="btn btn-info btn-sm view-details"
-                                                        data-id="<?= $conversation['conversation_id'] ?>">
-                                                        <i class="fas fa-eye"></i> Voir
-                                                    </button> -->
-                                                </div>
-                                            </form>
+                            <?php else: ?>
+                            <?php foreach ($conversations_filtrees as $conv): ?>
+                            <?php
+                                $mins = $conv['minutes_depuis_message'];
+                                $minClass = $mins > 120 ? 'danger' : ($mins > 60 ? 'warn' : 'ok');
+                                $clientInitial = strtoupper(substr($conv['username_client'] ?? '?', 0, 1));
+                                $profilInitial = strtoupper(substr($conv['username_profil_fictif'] ?? '?', 0, 1));
+                                $avatarColors = ['#667eea','#764ba2','#11998e','#2193b0','#f7971e','#eb3349'];
+                                $avatarColor = $avatarColors[ord($clientInitial) % count($avatarColors)];
+                                $profilColor  = $avatarColors[ord($profilInitial) % count($avatarColors)];
+                            ?>
+                            <tr class="<?= $mins > 120 ? 'expired' : '' ?>">
+                                <td><span class="badge badge-muted"><?= htmlspecialchars($conv['conversation_id']) ?></span></td>
+                                <td>
+                                    <div class="user-cell">
+                                        <div class="user-avatar" style="background:<?= $avatarColor ?>;"><?= $clientInitial ?></div>
+                                        <span class="user-name"><?= htmlspecialchars($conv['username_client']) ?></span>
+                                    </div>
+                                </td>
+                                <td>
+                                    <div class="user-cell">
+                                        <div class="user-avatar" style="background:<?= $profilColor ?>;"><?= $profilInitial ?></div>
+                                        <span class="user-name"><?= htmlspecialchars($conv['username_profil_fictif']) ?></span>
+                                    </div>
+                                </td>
+                                <td><span class="msg-preview" title="<?= htmlspecialchars($conv['dernier_message'] ?? '') ?>"><?= htmlspecialchars($conv['dernier_message'] ?? 'Aucun message') ?></span></td>
+                                <td>
+                                    <?php $exp = $conv['dernier_expediteur_type'] ?? 'N/A'; ?>
+                                    <span class="badge <?= $exp === 'client' ? 'badge-info' : 'badge-primary' ?>">
+                                        <i class="fas <?= $exp === 'client' ? 'fa-user' : 'fa-robot' ?>"></i>
+                                        <?= htmlspecialchars($exp) ?>
+                                    </span>
+                                </td>
+                                <td><?= $conv['date_dernier_message'] ? (new DateTime($conv['date_dernier_message']))->format('d/m/Y H:i') : 'N/A' ?></td>
+                                <td><span class="min-badge <?= $minClass ?>"><?= $mins ?> min</span></td>
+                                <td>
+                                    <form action="relancer_conversation.php" method="post">
+                                        <input type="hidden" name="conversation_id" value="<?= htmlspecialchars($conv['conversation_id']) ?>">
+                                        <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($_SESSION['csrf_token']) ?>">
+                                        <div class="relance-zone">
+                                            <textarea name="message_relance" class="relance-input" placeholder="Votre message de relance..." required minlength="2"></textarea>
+                                            <button type="submit" class="btn-relance">
+                                                <i class="fas fa-paper-plane"></i> Relancer
+                                            </button>
                                         </div>
-                                    </td>
-                                </tr>
+                                    </form>
+                                </td>
+                            </tr>
                             <?php endforeach; ?>
-                        <?php endif; ?>
-                    </tbody>
-                </table>
+                            <?php endif; ?>
+                        </tbody>
+                    </table>
+                </div>
             </div>
         </div>
-    </div>
-</div>
+    </section>
+
+    <!-- ══════════════ ONGLET TOUTES CONVERSATIONS ══════════════ -->
+    <section class="tab-section" id="tab-conversations">
+
+        <div class="section-title">
+            <div class="title-icon" style="background:linear-gradient(135deg,#2193b0,#6dd5ed);">
+                <i class="fas fa-list"></i>
+            </div>
+            <div>
+                <h2>Toutes les Conversations</h2>
+                <p>Vue globale de toutes les conversations actives et inactives</p>
+            </div>
+        </div>
+
+        <!-- Stats chips -->
+        <div class="stats-row">
+            <div class="stat-chip">
+                <div class="chip-icon" style="background:linear-gradient(135deg,#2193b0,#6dd5ed);">
+                    <i class="fas fa-comments"></i>
+                </div>
+                <div>
+                    <div class="chip-value"><?= count($Conversations) ?></div>
+                    <div class="chip-label">Total</div>
+                </div>
+            </div>
+            <div class="stat-chip">
+                <div class="chip-icon" style="background:linear-gradient(135deg,#11998e,#38ef7d);">
+                    <i class="fas fa-check-circle"></i>
+                </div>
+                <div>
+                    <div class="chip-value"><?= count(array_filter($Conversations, fn($c) => $c['status'] === 'active')) ?></div>
+                    <div class="chip-label">Actives</div>
+                </div>
+            </div>
+            <div class="stat-chip">
+                <div class="chip-icon" style="background:linear-gradient(135deg,#eb3349,#f45c43);">
+                    <i class="fas fa-times-circle"></i>
+                </div>
+                <div>
+                    <div class="chip-value"><?= count(array_filter($Conversations, fn($c) => $c['status'] !== 'active')) ?></div>
+                    <div class="chip-label">Inactives</div>
+                </div>
+            </div>
+        </div>
+
+        <div class="card">
+            <div class="card-body" style="padding:1.5rem;">
+                <div class="table-wrapper">
+                    <table id="conversationsTable" class="table">
+                        <thead>
+                            <tr>
+                                <th>#</th>
+                                <th>Client</th>
+                                <th>Profil Fictif</th>
+                                <th>Statut</th>
+                                <th>Dernier Message</th>
+                                <th>Expéditeur</th>
+                                <th>Date</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <?php foreach ($Conversations as $conv): ?>
+                            <?php
+                                $clientInitial = strtoupper(substr($conv['username_client'] ?? '?', 0, 1));
+                                $profilInitial = strtoupper(substr($conv['username_profil_fictif'] ?? '?', 0, 1));
+                                $avatarColors = ['#667eea','#764ba2','#11998e','#2193b0','#f7971e','#eb3349'];
+                                $avatarColor = $avatarColors[ord($clientInitial) % count($avatarColors)];
+                                $profilColor  = $avatarColors[ord($profilInitial) % count($avatarColors)];
+                            ?>
+                            <tr>
+                                <td><span class="badge badge-muted"><?= htmlspecialchars($conv['conversation_id']) ?></span></td>
+                                <td>
+                                    <div class="user-cell">
+                                        <div class="user-avatar" style="background:<?= $avatarColor ?>;"><?= $clientInitial ?></div>
+                                        <span class="user-name"><?= htmlspecialchars($conv['username_client']) ?></span>
+                                    </div>
+                                </td>
+                                <td>
+                                    <div class="user-cell">
+                                        <div class="user-avatar" style="background:<?= $profilColor ?>;"><?= $profilInitial ?></div>
+                                        <span class="user-name"><?= htmlspecialchars($conv['username_profil_fictif']) ?></span>
+                                    </div>
+                                </td>
+                                <td>
+                                    <span class="badge <?= $conv['status'] === 'active' ? 'badge-success' : 'badge-danger' ?>">
+                                        <i class="fas <?= $conv['status'] === 'active' ? 'fa-circle' : 'fa-times-circle' ?>" style="font-size:.6rem;"></i>
+                                        <?= htmlspecialchars($conv['status']) ?>
+                                    </span>
+                                </td>
+                                <td><span class="msg-preview" title="<?= htmlspecialchars($conv['dernier_message'] ?? '') ?>"><?= htmlspecialchars($conv['dernier_message'] ?? 'Aucun message') ?></span></td>
+                                <td>
+                                    <?php $exp = $conv['dernier_expediteur_type'] ?? 'N/A'; ?>
+                                    <span class="badge <?= $exp === 'client' ? 'badge-info' : 'badge-primary' ?>">
+                                        <i class="fas <?= $exp === 'client' ? 'fa-user' : 'fa-robot' ?>"></i>
+                                        <?= htmlspecialchars($exp) ?>
+                                    </span>
+                                </td>
+                                <td data-order="<?= strtotime($conv['date_dernier_message'] ?? '') ?>">
+                                    <?= $conv['date_dernier_message'] ? date('d/m/Y H:i', strtotime($conv['date_dernier_message'])) : 'N/A' ?>
+                                </td>
+                            </tr>
+                            <?php endforeach; ?>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- ══════════════ ONGLET CRÉER CONVERSATION ══════════════ -->
+    <section class="tab-section" id="tab-create">
+
+        <div class="section-title">
+            <div class="title-icon" style="background:linear-gradient(135deg,#667eea,#764ba2);">
+                <i class="fas fa-plus-circle"></i>
+            </div>
+            <div>
+                <h2>Nouvelle Conversation</h2>
+                <p>Créer une conversation entre un ou plusieurs clients et un profil fictif</p>
+            </div>
+        </div>
+
+        <div class="form-card">
+            <div class="form-card-header">
+                <h2><i class="fas fa-comments"></i> Paramètres de la conversation</h2>
+                <p>Sélectionnez les participants et rédigez le message d'ouverture</p>
+            </div>
+            <div class="form-card-body">
+                <form id="conversationForm" action="traitement_conversation.php" method="post">
+                    <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($_SESSION['csrf_token']) ?>">
+
+                    <!-- Bloc Clients -->
+                    <div class="form-block">
+                        <div class="form-block-label"><i class="fas fa-users"></i> Clients</div>
+                        <div class="row g-3">
+                            <div class="col-md-6">
+                                <label class="form-label">Filtrer par sexe</label>
+                                <select id="clientSexeFilter" class="form-select">
+                                    <option value="">Tous les sexes</option>
+                                    <option value="Femme">Femme</option>
+                                    <option value="Homme">Homme</option>
+                                </select>
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label">Filtrer par préférence</label>
+                                <select id="clientInterestFilter" class="form-select">
+                                    <option value="">Toutes les préférences</option>
+                                    <option value="Femme">Intéressé par les femmes</option>
+                                    <option value="Homme">Intéressé par les hommes</option>
+                                    <option value="Tous">Intéressé par tous</option>
+                                </select>
+                            </div>
+                            <div class="col-12">
+                                <label class="form-label">Sélectionner les clients <span style="color:#eb3349;">*</span></label>
+                                <select id="clientSelect" name="client_id[]" class="form-select" required multiple>
+                                    <?php foreach ($Clients as $client): ?>
+                                    <option value="<?= htmlspecialchars($client['id']) ?>"
+                                            data-interesse="<?= htmlspecialchars($client['interresser_par']) ?>"
+                                            data-sexe="<?= htmlspecialchars($client['sexe']) ?>">
+                                        <?= htmlspecialchars($client['username']) ?>
+                                    </option>
+                                    <?php endforeach; ?>
+                                </select>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Bloc Profil Fictif -->
+                    <div class="form-block">
+                        <div class="form-block-label"><i class="fas fa-user-circle"></i> Profil Fictif</div>
+                        <div class="row g-3">
+                            <div class="col-md-6">
+                                <label class="form-label">Filtrer par sexe</label>
+                                <select id="sexeFilter" class="form-select">
+                                    <option value="">Tous les profils</option>
+                                    <option value="Femme">Femme</option>
+                                    <option value="Homme">Homme</option>
+                                </select>
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label">Profil fictif <span style="color:#eb3349;">*</span></label>
+                                <select id="profilFictifSelect" name="profil_fictif_id" class="form-select" required>
+                                    <option value="">Sélectionnez un profil fictif</option>
+                                    <?php foreach ($profils_fictifs as $profil): ?>
+                                    <option value="<?= htmlspecialchars($profil['id']) ?>"
+                                            data-sexe="<?= htmlspecialchars($profil['sexe']) ?>">
+                                        <?= htmlspecialchars($profil['username']) ?>
+                                    </option>
+                                    <?php endforeach; ?>
+                                </select>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Bloc Message -->
+                    <div class="form-block">
+                        <div class="form-block-label"><i class="fas fa-envelope"></i> Message d'ouverture</div>
+                        <textarea name="contenu_message" class="form-control" rows="5"
+                                  placeholder="Rédigez le message d'ouverture de la conversation..." required></textarea>
+                    </div>
+
+                    <div style="text-align:center; margin-top:1.5rem;">
+                        <button type="submit" class="btn-submit-main">
+                            <i class="fas fa-paper-plane"></i>
+                            Créer la Conversation
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </section>
+
+</div><!-- /main-content -->
 
 
-
-<!-- Ajoutez ce script pour améliorer l'affichage -->
-<!-- <style>
-    table {
-        margin-top: 20px;
-        width: 100%;
-        border-collapse: collapse;
-    }
-    table th, table td {
-        border: 1px solid #ddd;
-        padding: 8px;
-        text-align: left;
-    }
-    table th {
-        background-color: #f2f2f2;
-    }
-    textarea {
-        width: 100%;
-        margin-bottom: 5px;
-    }
-</style> -->
-
-
-
-<!-- Scripts -->
-<link href="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/css/select2.min.css" rel="stylesheet">
-<link href="https://cdn.jsdelivr.net/npm/select2-bootstrap-5-theme@1.3.0/dist/select2-bootstrap-5-theme.min.css" rel="stylesheet">
-<link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
-
+<!-- ══════════════ SCRIPTS ══════════════ -->
 <script src="https://code.jquery.com/jquery-3.7.0.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
 <script src="https://cdn.datatables.net/1.13.7/js/jquery.dataTables.min.js"></script>
 <script src="https://cdn.datatables.net/1.13.7/js/dataTables.bootstrap5.min.js"></script>
-<script src="https://cdn.datatables.net/buttons/2.4.2/js/dataTables.buttons.min.js"></script>
-<script src="https://cdn.datatables.net/buttons/2.4.2/js/buttons.bootstrap5.min.js"></script>
 <script src="https://cdn.datatables.net/responsive/2.5.0/js/dataTables.responsive.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/js/select2.min.js"></script>
 
 <script>
-$(document).ready(function() {
+$(document).ready(function () {
+
+    // ── Navigation par onglets ──────────────────────────────────
+    $('.nav-tab').on('click', function () {
+        const target = $(this).data('tab');
+        $('.nav-tab').removeClass('active');
+        $(this).addClass('active');
+        $('.tab-section').removeClass('active');
+        $('#' + target).addClass('active');
+    });
+
+    // Ouvrir directement l'onglet relance si succès
+    <?php if (isset($_GET['success'])): ?>
+    // déjà sur relance par défaut
+    <?php endif; ?>
+
+    // ── Toast auto-hide ─────────────────────────────────────────
+    setTimeout(() => $('#toastSuccess').remove(), 3600);
+
+    // ── Refresh ─────────────────────────────────────────────────
+    $('#refreshButton').on('click', () => location.reload());
+
+    // ── DataTable : Relances ────────────────────────────────────
+    $('#messagesTable').DataTable({
+        language: { url: '//cdn.datatables.net/plug-ins/1.13.7/i18n/fr-FR.json' },
+        order: [[6, 'desc']],
+        pageLength: 15,
+        responsive: true,
+        columnDefs: [{ targets: 7, orderable: false }]
+    });
+
+    // ── DataTable : Toutes conversations ────────────────────────
     $('#conversationsTable').DataTable({
-        language: {
-            url: '//cdn.datatables.net/plug-ins/1.13.7/i18n/fr-FR.json'
-        },
+        language: { url: '//cdn.datatables.net/plug-ins/1.13.7/i18n/fr-FR.json' },
+        order: [[6, 'desc']],
+        pageLength: 15,
         responsive: true,
-        dom: '<"row"<"col-sm-12 col-md-6"l><"col-sm-12 col-md-6"f>>' +
-             '<"row"<"col-sm-12"tr>>' +
-             '<"row"<"col-sm-12 col-md-5"i><"col-sm-12 col-md-7"p>>',
-        pageLength: 10,
-        lengthMenu: [[5, 10, 25, 50, -1], [5, 10, 25, 50, "Tous"]],
-        order: [[6, 'desc']], // Trie par date du dernier message
-        columnDefs: [
-            {
-                targets: 6,
-                orderable: false
+        columnDefs: [{ targets: 6, orderable: false }]
+    });
+
+    // ── Select2 : clients ───────────────────────────────────────
+    function initClientSelect2() {
+        $('#clientSelect').select2({
+            placeholder: 'Sélectionnez un ou plusieurs clients',
+            allowClear: true,
+            multiple: true,
+            theme: 'bootstrap-5',
+            language: {
+                noResults: () => 'Aucun client trouvé',
+                searching: () => 'Recherche...',
+            },
+            templateResult: (item) => {
+                if (!item.id) return item.text;
+                const icon = item.element.dataset.sexe === 'Homme' ? 'fa-mars' : 'fa-venus';
+                return $(`<span><i class="fas ${icon} me-1"></i> ${item.text}</span>`);
             }
-        ]
-    });
+        });
+    }
+    initClientSelect2();
 
-    // Gestionnaire pour le bouton "Voir"
-    $('.view-details').on('click', function() {
-        const conversationId = $(this).data('id');
-        // Ajoutez ici votre logique pour afficher les détails
-        alert('Affichage des détails de la conversation ' + conversationId);
-    });
-
-    // Animation du formulaire de relance
-    $('.relance-textarea').focus(function() {
-        $(this).animate({
-            height: '100px'
-        }, 200);
-    }).blur(function() {
-        if (!$(this).val()) {
-            $(this).animate({
-                height: '40px'
-            }, 200);
-        }
-    });
-});
-</script>
-
-
-
-
-<script>
-$(document).ready(function() {
-    // Initialisation de Select2
-    $('.select2').select2({
-        theme: 'classic',
-        width: '100%'
-    });
-
-    // Initialisation de DataTables
-    const table = $('#messagesTable').DataTable({
-        language: {
-            url: '//cdn.datatables.net/plug-ins/1.13.7/i18n/fr-FR.json'
-        },
-        order: [[6, 'desc']], // Trie par temps écoulé
-        pageLength: 10,
-        responsive: true,
-        columnDefs: [
-            {
-                targets: 7,
-                orderable: false
-            }
-        ]
-    });
-
-    // Auto-refresh toutes les 60 secondes
-    // setInterval(function() {
-    //     location.reload();
-    // }, 60000);
-
-    // Bouton refresh manuel
-    $('#refreshButton').click(function() {
-        location.reload();
-    });
-
-    // Animation du textarea
-    $('.relance-textarea').focus(function() {
-        $(this).animate({
-            height: '100px'
-        }, 200);
-    }).blur(function() {
-        if (!$(this).val()) {
-            $(this).animate({
-                height: '40px'
-            }, 200);
-        }
-    });
-
-  
-
-    // Bouton voir détails
-    // $('.view-details').click(function() {
-    //     const conversationId = $(this).data('id');
-    //     // Ajoutez ici votre logique pour afficher les détails
-    //     alert('Affichage des détails de la conversation ' + conversationId);
-    // });
-});
-</script>
-
-
-
-     <script>
-        $(document).ready(function() {
-    // Initialisation des Select2 avec design personnalisé
-    $('#clientSelect').select2({
-        placeholder: "Sélectionnez un ou plusieurs Clients",
-        allowClear: true,
-        multiple: true,
-        theme: 'bootstrap-5',
-        dropdownCssClass: "select2-dropdown-custom",
-        templateResult: formatClientOption,
-        templateSelection: formatClientSelection,
-        language: {
-            noResults: () => "Aucun client trouvé",
-            searching: () => "Recherche en cours...",
-            loadingMore: () => "Chargement de plus de résultats...",
-        }
-    });
-
+    // ── Select2 : profil fictif ─────────────────────────────────
     $('#profilFictifSelect').select2({
-        placeholder: "Sélectionnez un profil fictif",
+        placeholder: 'Sélectionnez un profil fictif',
         allowClear: true,
         theme: 'bootstrap-5',
-        dropdownCssClass: "select2-dropdown-custom",
-        templateResult: formatProfilOption,
-        templateSelection: formatProfilSelection,
-        language: {
-            noResults: () => "Aucun profil trouvé",
-            searching: () => "Recherche en cours..."
-        }
+        language: { noResults: () => 'Aucun profil trouvé' }
     });
 
-    // Fonction pour formater les options des Clients
-    function formatClientOption(client) {
-        if (!client.id) return client.text;
-        
-        return $(`<div class="select2-option">
-            <i class="fas ${client.element.dataset.sexe === 'Homme' ? 'fa-mars' : 'fa-venus'} me-2"></i>
-            <span>${client.text}</span>
-            <small class="text-muted ms-2">
-                <i class="fas fa-heart"></i> 
-                ${client.element.dataset.interesse}
-            </small>
-        </div>`);
-    }
-
-    // Fonction pour formater la sélection des Clients
-    function formatClientSelection(client) {
-        if (!client.id) return client.text;
-        
-        return $(`<span>
-            <i class="fas ${client.element.dataset.sexe === 'Homme' ? 'fa-mars' : 'fa-venus'} me-1"></i>
-            ${client.text}
-        </span>`);
-    }
-
-    // Fonction pour formater les options des profils
-    function formatProfilOption(profil) {
-        if (!profil.id) return profil.text;
-        
-        return $(`<div class="select2-option">
-            <i class="fas fa-user-circle me-2"></i>
-            <span>${profil.text}</span>
-            <small class="text-muted ms-2">
-                <i class="fas ${profil.element.dataset.sexe === 'Homme' ? 'fa-mars' : 'fa-venus'}"></i>
-            </small>
-        </div>`);
-    }
-
-    // Fonction pour formater la sélection des profils
-    function formatProfilSelection(profil) {
-        if (!profil.id) return profil.text;
-        
-        return $(`<span>
-            <i class="fas fa-user-circle me-1"></i>
-            ${profil.text}
-        </span>`);
-    }
-
-    // Gestion du filtre par sexe pour les profils fictifs avec animation
-    $('#sexeFilter').change(function() {
-        var selectedSexe = $(this).val();
-        var profilSelect = $('#profilFictifSelect');
-        
-        profilSelect.val(null).trigger('change');
-        
-        // Ajouter une animation de chargement
-        profilSelect.parent().addClass('loading');
-        
-        setTimeout(() => {
-            profilSelect.find('option').each(function() {
-                var optionSexe = $(this).data('sexe');
-                if (!selectedSexe || selectedSexe === optionSexe) {
-                    $(this).show();
-                } else {
-                    $(this).hide();
-                }
-            });
-            
-            // Retirer l'animation de chargement
-            profilSelect.parent().removeClass('loading');
-        }, 300);
+    // ── Filtre sexe profils fictifs ─────────────────────────────
+    $('#sexeFilter').on('change', function () {
+        const val = $(this).val();
+        $('#profilFictifSelect').val(null).trigger('change');
+        $('#profilFictifSelect option').each(function () {
+            $(this).prop('disabled', val && $(this).data('sexe') !== val && $(this).val() !== '');
+        });
+        $('#profilFictifSelect').trigger('change');
     });
 
-    // Fonction améliorée de filtrage des Clients
+    // ── Filtre clients ──────────────────────────────────────────
     function filterClients() {
-        var selectedInterest = $('#clientInterestFilter').val();
-        var selectedSexe = $('#clientSexeFilter').val();
-        var clientSelect = $('#clientSelect');
-        
-        // Ajouter une animation de chargement
-        clientSelect.parent().addClass('loading');
-        
-        setTimeout(() => {
-            clientSelect.val(null).trigger('change');
-            
-            $('#clientSelect option').each(function() {
-                if ($(this).val() === '') return;
-                
-                var optionInterest = $(this).data('interesse');
-                var optionSexe = $(this).data('sexe');
-                
-                var matchInterest = !selectedInterest || 
-                                  selectedInterest === optionInterest || 
-                                  optionInterest === 'Tous';
-                var matchSexe = !selectedSexe || selectedSexe === optionSexe;
-                
-                $(this).prop('disabled', !(matchInterest && matchSexe));
-            });
-            
-            // Rafraîchir Select2 avec animation
-            clientSelect.select2('destroy').select2({
-                placeholder: "Sélectionnez un ou plusieurs Clients",
-                allowClear: true,
-                multiple: true,
-                theme: 'bootstrap-5',
-                templateResult: formatClientOption,
-                templateSelection: formatClientSelection
-            });
-            
-            // Retirer l'animation de chargement
-            clientSelect.parent().removeClass('loading');
-        }, 300);
+        const interest = $('#clientInterestFilter').val();
+        const sexe     = $('#clientSexeFilter').val();
+        $('#clientSelect').val(null).trigger('change');
+        $('#clientSelect option').each(function () {
+            if (!$(this).val()) return;
+            const matchI = !interest || interest === $(this).data('interesse') || $(this).data('interesse') === 'Tous';
+            const matchS = !sexe || sexe === $(this).data('sexe');
+            $(this).prop('disabled', !(matchI && matchS));
+        });
+        $('#clientSelect').trigger('change');
     }
+    $('#clientInterestFilter, #clientSexeFilter').on('change', filterClients);
 
-    // Gestionnaires d'événements pour les filtres avec retour visuel
-    $('#clientInterestFilter, #clientSexeFilter').change(function() {
-        $(this).addClass('filter-active');
-        filterClients();
+    // ── Textarea relance : expand on focus ──────────────────────
+    $(document).on('focus', '.relance-input', function () {
+        $(this).css('height', '72px');
+    }).on('blur', '.relance-input', function () {
+        if (!$(this).val()) $(this).css('height', '38px');
     });
 
-    // Style CSS supplémentaire à ajouter
-    $('<style>')
-        .text(`
-            .select2-dropdown-custom {
-                border-radius: 8px;
-                box-shadow: 0 4px 12px rgba(0,0,0,0.1);
-            }
-            
-            .select2-option {
-                padding: 6px;
-                display: flex;
-                align-items: center;
-            }
-            
-            .loading {
-                position: relative;
-                pointer-events: none;
-            }
-            
-            .loading::after {
-                content: '';
-                position: absolute;
-                top: 0;
-                left: 0;
-                width: 100%;
-                height: 100%;
-                background: rgba(255,255,255,0.8);
-                border-radius: 8px;
-            }
-            
-            .filter-active {
-                border-color: #4CAF50;
-                box-shadow: 0 0 0 0.2rem rgba(76,175,80,0.25);
-            }
-            
-            .select2-container--bootstrap-5 .select2-selection {
-                border-radius: 8px;
-                transition: all 0.3s ease;
-            }
-            
-            .select2-container--bootstrap-5 .select2-selection:hover {
-                border-color: #4CAF50;
-            }
-        `)
-        .appendTo('head');
 });
-    </script>
+</script>
+
 </body>
 </html>
 
