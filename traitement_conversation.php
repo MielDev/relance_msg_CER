@@ -6,6 +6,7 @@ error_reporting(E_ALL);
 
 session_start();
 require_once __DIR__ . '/connexion.php';
+require_once __DIR__ . '/blocages.php';
 
 $current_utc_time = date('Y-m-d H:i:s');
 $user_login = $_SESSION['user_login'] ?? 'Visiteur';
@@ -49,7 +50,8 @@ if (empty($_SESSION['password_verified'])) {
             if (empty($_SESSION['csrf_token'])) {
                 $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
             }
-            // Continuer vers le formulaire principal (pas de redirect ici)
+            header('Location: index.php');
+            exit();
         } else {
             $_SESSION['password_attempts']++;
 
@@ -108,6 +110,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
 
         $pdo = connexionBDD();
+        $envois = 0;
+        $bloques = 0;
 
         foreach ($_POST['client_id'] as $raw_client_id) {
             $client_id = filter_var($raw_client_id, FILTER_VALIDATE_INT);
@@ -115,6 +119,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
             try {
                 $pdo->beginTransaction();
+
+                if (profilEstBloque($pdo, $client_id, $profil_fictif_id)) {
+                    $pdo->rollBack();
+                    $bloques++;
+                    continue;
+                }
 
                 // Vérifier si une conversation active existe déjà
                 $stmt_verif = $pdo->prepare("
@@ -160,6 +170,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 ]);
 
                 $pdo->commit();
+                $envois++;
 
             } catch (PDOException $e) {
                 $pdo->rollBack();
@@ -168,7 +179,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
         }
 
-        echo "<script>alert('Conversations créées avec succès !'); window.location.href='index.php';</script>";
+        $resultat = $envois > 0 ? 'Conversations créées avec succès !' : 'Aucun message envoyé.';
+        if ($bloques > 0) {
+            $resultat .= " Membres ignorés, car ils ont bloqué ce profil : $bloques.";
+        }
+
+        echo '<script>alert(' . json_encode($resultat, JSON_UNESCAPED_UNICODE) . "); window.location.href='index.php';</script>";
     }
 }
 

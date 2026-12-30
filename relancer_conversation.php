@@ -2,6 +2,7 @@
 // relancer_conversation.php
 session_start();
 require_once __DIR__ . '/connexion.php';
+require_once __DIR__ . '/blocages.php';
 
 // ── 1. Authentification obligatoire ───────────────────────────────────────────
 if (empty($_SESSION['password_verified'])) {
@@ -42,11 +43,20 @@ $pdo = connexionBDD();
 
 try {
     // Vérifier que la conversation existe
-    $stmt = $pdo->prepare("SELECT id FROM Conversations WHERE id = :id LIMIT 1");
+    $stmt = $pdo->prepare("SELECT client_id, profil_fictif_id FROM Conversations WHERE id = :id LIMIT 1");
     $stmt->execute([':id' => $conversation_id]);
-    if (!$stmt->fetch()) {
+    $conversation = $stmt->fetch(PDO::FETCH_ASSOC);
+    if (!$conversation) {
         http_response_code(404);
         die("Conversation introuvable.");
+    }
+
+    $pdo->beginTransaction();
+
+    if (profilEstBloque($pdo, (int) $conversation['client_id'], (int) $conversation['profil_fictif_id'])) {
+        $pdo->rollBack();
+        http_response_code(409);
+        die("Ce membre a bloqué ce profil. La relance n'a pas été envoyée.");
     }
 
     // Insérer le message de relance
@@ -70,10 +80,15 @@ try {
     ");
     $stmt_conv->execute([':id' => $conversation_id]);
 
+    $pdo->commit();
+
     header("Location: index.php?success=1");
     exit();
 
 } catch (PDOException $e) {
+    if ($pdo->inTransaction()) {
+        $pdo->rollBack();
+    }
     error_log("Erreur relance conversation #$conversation_id : " . $e->getMessage());
     http_response_code(500);
     die("Une erreur interne est survenue. Veuillez réessayer.");

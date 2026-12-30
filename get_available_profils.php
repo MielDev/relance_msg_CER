@@ -1,5 +1,15 @@
 <?php
+session_start();
 require_once 'connexion.php';
+
+header('Content-Type: application/json; charset=utf-8');
+
+// Mot de passe obligatoire (saisi sur index.php)
+if (empty($_SESSION['password_verified'])) {
+    http_response_code(403);
+    echo json_encode(['error' => 'Accès interdit.']);
+    exit();
+}
 
 $pdo = connexionBDD();
 

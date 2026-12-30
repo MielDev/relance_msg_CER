@@ -255,7 +255,64 @@ if (file_exists(BLOCKED_IPS_FILE)) {
         exit();
     }
 }
+// ── Mot de passe obligatoire avant tout accès aux données ─────────────────────
+if (empty($_SESSION['password_verified'])) {
+    $_SESSION['password_attempts'] = $_SESSION['password_attempts'] ?? 0;
+    $erreur_connexion = '';
+
+    if ($_SERVER['REQUEST_METHOD'] === 'POST' && is_string($_POST['security_password'] ?? null)) {
+        if (!hash_equals($_SESSION['csrf_token'], (string) ($_POST['csrf_token'] ?? ''))) {
+            $erreur_connexion = 'Session expirée. Veuillez réessayer.';
+        } elseif (password_verify($_POST['security_password'], ADMIN_PASSWORD_HASH)) {
+            session_regenerate_id(true);
+            $_SESSION['password_verified'] = true;
+            $_SESSION['password_attempts'] = 0;
+            header('Location: index.php');
+            exit();
+        } else {
+            $_SESSION['password_attempts']++;
+
+            if ($_SESSION['password_attempts'] >= MAX_LOGIN_ATTEMPTS) {
+                $info = json_encode(['ip' => $ip, 'time' => $current_utc_time, 'user' => $user_login]) . "\n";
+                file_put_contents(BLOCKED_IPS_JSON, $info, FILE_APPEND | LOCK_EX);
+                file_put_contents(BLOCKED_IPS_FILE, $ip . "\n", FILE_APPEND | LOCK_EX);
+                session_destroy();
+                header('Location: index.php'); // affiche la page « Accès Bloqué »
+                exit();
+            }
+
+            $erreur_connexion = 'Mot de passe incorrect. Tentatives restantes : '
+                . (MAX_LOGIN_ATTEMPTS - $_SESSION['password_attempts']);
+        }
+    }
+    ?>
+    <!DOCTYPE html>
+    <html lang="fr">
+    <head>
+        <meta charset="UTF-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1.0">
+        <title>CER — Connexion</title>
+        <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    </head>
+    <body class="bg-light d-flex align-items-center justify-content-center min-vh-100">
+        <form method="post" action="index.php" class="card shadow-sm p-4" style="width:100%;max-width:380px">
+            <h1 class="h4 mb-3">Accès protégé</h1>
+            <?php if ($erreur_connexion !== ''): ?>
+                <div class="alert alert-danger" role="alert"><?= htmlspecialchars($erreur_connexion) ?></div>
+            <?php endif; ?>
+            <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($_SESSION['csrf_token']) ?>">
+            <label for="security_password" class="form-label">Mot de passe</label>
+            <input type="password" id="security_password" name="security_password" class="form-control mb-3" autocomplete="current-password" required autofocus>
+            <button type="submit" class="btn btn-primary w-100">Se connecter</button>
+        </form>
+    </body>
+    </html>
+    <?php
+    exit();
+}
+
 // Connexion à la base de données
+require_once __DIR__ . '/blocages.php';
 $pdo = connexionBDD();
 
 // Récupérer la liste des Clients
@@ -321,6 +378,7 @@ $query = "
         )
     ) m ON m.conversation_id = c.id
     WHERE TIMESTAMPDIFF(MINUTE, m.createdAt, NOW()) >= :intervalle
+      AND " . CONDITION_SANS_BLOCAGE . "
     ORDER BY minutes_depuis_message DESC
 ";
 
