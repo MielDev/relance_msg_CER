@@ -6,7 +6,7 @@ error_reporting(E_ALL);
 
 session_start();
 require_once __DIR__ . '/connexion.php';
-require_once __DIR__ . '/blocages.php';
+require_once __DIR__ . '/destinataires.php';
 
 $current_utc_time = date('Y-m-d H:i:s');
 $user_login = $_SESSION['user_login'] ?? 'Visiteur';
@@ -111,7 +111,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
         $pdo = connexionBDD();
         $envois = 0;
-        $bloques = 0;
+        $refuses = ['bloque' => 0, 'supprime' => 0];
 
         foreach ($_POST['client_id'] as $raw_client_id) {
             $client_id = filter_var($raw_client_id, FILTER_VALIDATE_INT);
@@ -120,9 +120,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             try {
                 $pdo->beginTransaction();
 
-                if (profilEstBloque($pdo, $client_id, $profil_fictif_id)) {
+                $refus = motifRefus($pdo, $client_id, $profil_fictif_id);
+                if ($refus !== null) {
                     $pdo->rollBack();
-                    $bloques++;
+                    $refuses[$refus]++;
                     continue;
                 }
 
@@ -180,8 +181,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
 
         $resultat = $envois > 0 ? 'Conversations créées avec succès !' : 'Aucun message envoyé.';
-        if ($bloques > 0) {
-            $resultat .= " Membres ignorés, car ils ont bloqué ce profil : $bloques.";
+        if ($refuses['bloque'] > 0) {
+            $resultat .= " Membres ignorés, car ils ont bloqué ce profil : {$refuses['bloque']}.";
+        }
+        if ($refuses['supprime'] > 0) {
+            $resultat .= " Comptes supprimés ignorés : {$refuses['supprime']}.";
         }
 
         echo '<script>alert(' . json_encode($resultat, JSON_UNESCAPED_UNICODE) . "); window.location.href='index.php';</script>";

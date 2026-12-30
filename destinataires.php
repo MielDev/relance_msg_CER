@@ -1,0 +1,27 @@
+<?php
+// destinataires.php — Qui peut encore recevoir un message.
+// Jamais un compte supprimé, ni un membre qui a bloqué le profil.
+
+// Condition SQL à utiliser dans une requête où « c » désigne Conversations et « cl » Clients.
+const CONDITION_JOIGNABLE = 'cl.id IS NOT NULL AND cl.isDeleted IS NOT TRUE AND NOT EXISTS (
+    SELECT 1 FROM ProfileBlocks pb
+    WHERE pb.clientId = c.client_id AND pb.profileId = c.profil_fictif_id
+)';
+
+/**
+ * Renvoie 'supprime', 'bloque', ou null si l'envoi est permis.
+ * À appeler dans une transaction : la ligne du membre reste verrouillée jusqu'à
+ * la fin, comme dans l'API, pour que rien ne change pendant l'envoi.
+ */
+function motifRefus(PDO $pdo, int $client_id, int $profil_fictif_id): ?string {
+    $stmt = $pdo->prepare('SELECT isDeleted FROM Clients WHERE id = :id FOR UPDATE');
+    $stmt->execute([':id' => $client_id]);
+    $client = $stmt->fetch(PDO::FETCH_ASSOC);
+    if (!$client || $client['isDeleted']) {
+        return 'supprime';
+    }
+
+    $stmt = $pdo->prepare('SELECT COUNT(*) FROM ProfileBlocks WHERE clientId = :client_id AND profileId = :profil_id');
+    $stmt->execute([':client_id' => $client_id, ':profil_id' => $profil_fictif_id]);
+    return $stmt->fetchColumn() > 0 ? 'bloque' : null;
+}

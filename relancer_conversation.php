@@ -2,7 +2,7 @@
 // relancer_conversation.php
 session_start();
 require_once __DIR__ . '/connexion.php';
-require_once __DIR__ . '/blocages.php';
+require_once __DIR__ . '/destinataires.php';
 
 // ── 1. Authentification obligatoire ───────────────────────────────────────────
 if (empty($_SESSION['password_verified'])) {
@@ -53,10 +53,12 @@ try {
 
     $pdo->beginTransaction();
 
-    if (profilEstBloque($pdo, (int) $conversation['client_id'], (int) $conversation['profil_fictif_id'])) {
+    $refus = motifRefus($pdo, (int) $conversation['client_id'], (int) $conversation['profil_fictif_id']);
+    if ($refus !== null) {
         $pdo->rollBack();
         http_response_code(409);
-        die("Ce membre a bloqué ce profil. La relance n'a pas été envoyée.");
+        die(($refus === 'bloque' ? 'Ce membre a bloqué ce profil.' : 'Ce compte a été supprimé.')
+            . " La relance n'a pas été envoyée.");
     }
 
     // Insérer le message de relance

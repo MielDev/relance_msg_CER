@@ -312,11 +312,11 @@ if (empty($_SESSION['password_verified'])) {
 }
 
 // Connexion à la base de données
-require_once __DIR__ . '/blocages.php';
+require_once __DIR__ . '/destinataires.php';
 $pdo = connexionBDD();
 
 // Récupérer la liste des Clients
-$stmt_clients = $pdo->query("SELECT id, username, username, interresser_par, sexe FROM Clients");
+$stmt_clients = $pdo->query("SELECT id, username, username, interresser_par, sexe FROM Clients WHERE isDeleted IS NOT TRUE");
 $Clients = $stmt_clients->fetchAll(PDO::FETCH_ASSOC);
 
 // Récupérer la liste des profils fictifs
@@ -378,7 +378,7 @@ $query = "
         )
     ) m ON m.conversation_id = c.id
     WHERE TIMESTAMPDIFF(MINUTE, m.createdAt, NOW()) >= :intervalle
-      AND " . CONDITION_SANS_BLOCAGE . "
+      AND " . CONDITION_JOIGNABLE . "
     ORDER BY minutes_depuis_message DESC
 ";
 
