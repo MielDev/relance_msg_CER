@@ -111,7 +111,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
         $pdo = connexionBDD();
         $envois = 0;
-        $refuses = ['bloque' => 0, 'supprime' => 0];
+        $refuses = ['bloque' => 0, 'supprime' => 0, 'profil' => 0];
 
         foreach ($_POST['client_id'] as $raw_client_id) {
             $client_id = filter_var($raw_client_id, FILTER_VALIDATE_INT);
@@ -127,12 +127,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     continue;
                 }
 
-                // Vérifier si une conversation active existe déjà
+                // Une conversation terminée est rouverte : jamais deux pour le même couple.
                 $stmt_verif = $pdo->prepare("
-                    SELECT id FROM Conversations
+                    SELECT id, status FROM Conversations
                     WHERE client_id = :client_id
                     AND profil_fictif_id = :profil_fictif_id
-                    AND status != 'terminee'
+                    ORDER BY status = 'terminee', id
                     LIMIT 1
                 ");
                 $stmt_verif->execute([
@@ -143,6 +143,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
                 if ($conv_existante) {
                     $conversation_id = $conv_existante['id'];
+                    if ($conv_existante['status'] === 'terminee') {
+                        $pdo->prepare("
+                            UPDATE Conversations
+                            SET status = 'active', est_active = 1, updatedAt = NOW()
+                            WHERE id = :id
+                        ")->execute([':id' => $conversation_id]);
+                    }
                 } else {
                     $stmt_conv = $pdo->prepare("
                         INSERT INTO Conversations
@@ -174,6 +181,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $pdo->commit();
                 $envois++;
 
+            } catch (ModerateurInvalide $e) {
+                $pdo->rollBack();
+                error_log($e->getMessage());
+                http_response_code(409);
+                die(htmlspecialchars($e->getMessage()));
             } catch (PDOException $e) {
                 $pdo->rollBack();
                 error_log("Erreur création conversation client #$client_id : " . $e->getMessage());
@@ -187,6 +199,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
         if ($refuses['supprime'] > 0) {
             $resultat .= " Comptes supprimés ignorés : {$refuses['supprime']}.";
+        }
+
+        if ($refuses['profil'] > 0) {
+            $resultat .= ' ' . MESSAGES_REFUS['profil'];
         }
 
         echo '<script>alert(' . json_encode($resultat, JSON_UNESCAPED_UNICODE) . "); window.location.href='index.php';</script>";

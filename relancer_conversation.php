@@ -57,8 +57,7 @@ try {
     if ($refus !== null) {
         $pdo->rollBack();
         http_response_code(409);
-        die(($refus === 'bloque' ? 'Ce membre a bloqué ce profil.' : 'Ce compte a été supprimé.')
-            . " La relance n'a pas été envoyée.");
+        die(MESSAGES_REFUS[$refus] . " La relance n'a pas été envoyée.");
     }
 
     // Insérer le message de relance
@@ -88,6 +87,11 @@ try {
     header("Location: index.php?success=1");
     exit();
 
+} catch (ModerateurInvalide $e) {
+    $pdo->rollBack();
+    error_log($e->getMessage());
+    http_response_code(409);
+    die(htmlspecialchars($e->getMessage()));
 } catch (PDOException $e) {
     if ($pdo->inTransaction()) {
         $pdo->rollBack();

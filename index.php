@@ -320,7 +320,7 @@ $stmt_clients = $pdo->query("SELECT id, username, username, interresser_par, sex
 $Clients = $stmt_clients->fetchAll(PDO::FETCH_ASSOC);
 
 // Récupérer la liste des profils fictifs
-$stmt_profils = $pdo->query("SELECT id, username, username, sexe FROM ProfilFictifs");
+$stmt_profils = $pdo->query("SELECT id, username, username, sexe FROM ProfilFictifs WHERE isDeleted IS NOT TRUE");
 $profils_fictifs = $stmt_profils->fetchAll(PDO::FETCH_ASSOC);
 
 // Récupération des Conversations existantes avec les détails du client et du profil fictif
@@ -331,9 +331,9 @@ $stmt_conversations = $pdo->query("
         c.est_active,
         cl.username AS username_client, 
         pf.username AS username_profil_fictif,
-        (SELECT contenu FROM Messages WHERE conversation_id = c.id ORDER BY createdAt DESC LIMIT 1) AS dernier_message,
-        (SELECT expediteur_type FROM Messages WHERE conversation_id = c.id ORDER BY createdAt DESC LIMIT 1) AS dernier_expediteur_type,
-        (SELECT createdAt FROM Messages WHERE conversation_id = c.id ORDER BY createdAt DESC LIMIT 1) AS date_dernier_message
+        (SELECT contenu FROM Messages WHERE conversation_id = c.id ORDER BY createdAt DESC, id DESC LIMIT 1) AS dernier_message,
+        (SELECT expediteur_type FROM Messages WHERE conversation_id = c.id ORDER BY createdAt DESC, id DESC LIMIT 1) AS dernier_expediteur_type,
+        (SELECT createdAt FROM Messages WHERE conversation_id = c.id ORDER BY createdAt DESC, id DESC LIMIT 1) AS date_dernier_message
     FROM Conversations c
     LEFT JOIN Clients cl ON c.client_id = cl.id
     LEFT JOIN ProfilFictifs pf ON c.profil_fictif_id = pf.id
@@ -371,10 +371,12 @@ $query = "
     LEFT JOIN (
         SELECT conversation_id, contenu, expediteur_type, createdAt
         FROM Messages m1
-        WHERE createdAt = (
-            SELECT MAX(createdAt) 
-            FROM Messages m2 
+        WHERE m1.id = (
+            SELECT m2.id
+            FROM Messages m2
             WHERE m2.conversation_id = m1.conversation_id
+            ORDER BY m2.createdAt DESC, m2.id DESC
+            LIMIT 1
         )
     ) m ON m.conversation_id = c.id
     WHERE TIMESTAMPDIFF(MINUTE, m.createdAt, NOW()) >= :intervalle
@@ -557,7 +559,7 @@ $conversations_filtrees = $stmt->fetchAll(PDO::FETCH_ASSOC);
                                         <?= htmlspecialchars($exp) ?>
                                     </span>
                                 </td>
-                                <td><?= $conv['date_dernier_message'] ? (new DateTime($conv['date_dernier_message']))->format('d/m/Y H:i') : 'N/A' ?></td>
+                                <td><?= formaterDate($conv['date_dernier_message']) ?></td>
                                 <td><span class="min-badge <?= $minClass ?>"><?= $mins ?> min</span></td>
                                 <td>
                                     <form action="relancer_conversation.php" method="post">
@@ -678,7 +680,7 @@ $conversations_filtrees = $stmt->fetchAll(PDO::FETCH_ASSOC);
                                     </span>
                                 </td>
                                 <td data-order="<?= strtotime($conv['date_dernier_message'] ?? '') ?>">
-                                    <?= $conv['date_dernier_message'] ? date('d/m/Y H:i', strtotime($conv['date_dernier_message'])) : 'N/A' ?>
+                                    <?= formaterDate($conv['date_dernier_message']) ?>
                                 </td>
                             </tr>
                             <?php endforeach; ?>
