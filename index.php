@@ -548,7 +548,7 @@ $conversations_filtrees = $stmt->fetchAll(PDO::FETCH_ASSOC);
                                 <td>
                                     <div class="user-cell">
                                         <div class="user-avatar" style="background:<?= $profilColor ?>;"><?= $profilInitial ?></div>
-                                        <span class="user-name"><?= htmlspecialchars($conv['username_profil_fictif']) ?></span>
+                                        <span class="user-name"><?= htmlspecialchars($conv['username_profil_fictif'] ?? 'Profil supprimé') ?></span>
                                     </div>
                                 </td>
                                 <td><span class="msg-preview" title="<?= htmlspecialchars($conv['dernier_message'] ?? '') ?>"><?= htmlspecialchars($conv['dernier_message'] ?? 'Aucun message') ?></span></td>
@@ -662,7 +662,7 @@ $conversations_filtrees = $stmt->fetchAll(PDO::FETCH_ASSOC);
                                 <td>
                                     <div class="user-cell">
                                         <div class="user-avatar" style="background:<?= $profilColor ?>;"><?= $profilInitial ?></div>
-                                        <span class="user-name"><?= htmlspecialchars($conv['username_profil_fictif']) ?></span>
+                                        <span class="user-name"><?= htmlspecialchars($conv['username_profil_fictif'] ?? 'Profil supprimé') ?></span>
                                     </div>
                                 </td>
                                 <td>
