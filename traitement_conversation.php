@@ -169,6 +169,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     ':expediteur_id'    => MODERATEUR_ID,
                     ':conversation_id'  => $conversation_id,
                 ]);
+                noterMontant($pdo, (int) $pdo->lastInsertId());
 
                 $pdo->commit();
                 $envois++;

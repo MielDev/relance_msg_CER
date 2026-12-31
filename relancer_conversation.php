@@ -73,6 +73,7 @@ try {
         ':expediteur_id'   => MODERATEUR_ID,
         ':conversation_id' => $conversation_id,
     ]);
+    noterMontant($pdo, (int) $pdo->lastInsertId());
 
     // Réactiver la conversation
     $stmt_conv = $pdo->prepare("

@@ -25,3 +25,19 @@ function motifRefus(PDO $pdo, int $client_id, int $profil_fictif_id): ?string {
     $stmt->execute([':client_id' => $client_id, ':profil_id' => $profil_fictif_id]);
     return $stmt->fetchColumn() > 0 ? 'bloque' : null;
 }
+
+/**
+ * Note le message dans le registre des montants, avec le prix et le compte principal
+ * du moment. À appeler dans la transaction qui vient d'enregistrer le message.
+ */
+function noterMontant(PDO $pdo, int $message_id): void {
+    $stmt = $pdo->prepare("
+        INSERT INTO MessageEarnings (message_id, moderateur_id, compte_principal_id, prix, sentAt)
+        SELECT m.id, mo.id, cp.id, cp.prix_message, m.createdAt
+        FROM Messages m
+        JOIN Moderateurs mo ON mo.id = m.expediteur_id
+        JOIN ComptePrincipals cp ON cp.id = mo.compte_principal_id
+        WHERE m.id = :id AND m.expediteur_type = 'moderateur'
+    ");
+    $stmt->execute([':id' => $message_id]);
+}
