@@ -109,6 +109,7 @@ body {
     align-items: center;
     gap: .4rem;
     white-space: nowrap;
+    text-decoration: none;
 }
 
 .nav-tab:hover  { color: white; background: rgba(255,255,255,.12); }

@@ -20,6 +20,7 @@ if (empty($_SESSION['csrf_token'])) {
 
 // Vérification du blocage IP
 if (adresse_bloquee($ip)) {
+    $fin_blocage = fin_blocage($ip);
         ?>
         <!DOCTYPE html>
         <html lang="fr">
@@ -243,7 +244,11 @@ if (adresse_bloquee($ip)) {
                         <div class="security-notice">
                             <i class="fas fa-exclamation-triangle"></i>
                             Votre accès a été bloqué suite à de multiples tentatives de connexion échouées.
-                            Cette mesure est temporaire et vise à protéger la sécurité de nos utilisateurs.
+<?php if ($fin_blocage): ?>
+                                Vous pourrez réessayer le <strong><?= formaterDate("@$fin_blocage") ?></strong> (heure de Paris).
+                            <?php else: ?>
+                                Contactez le support pour le lever.
+                            <?php endif; ?>
                         </div>
                     </div>
                 </div>
@@ -285,7 +290,7 @@ if (empty($_SESSION['password_verified'])) {
 
                 if (!$essais_restants) {
                     if ($essais_restants === 0) {
-                        bloquer_adresse($ip, $current_utc_time, $user_login);
+                        noter_evenement($ip, 'blocage');
                     }
                     session_destroy();
                     if ($veut_json) {
@@ -429,6 +434,9 @@ $conversations_filtrees = $stmt->fetchAll(PDO::FETCH_ASSOC);
             <button class="nav-tab" data-tab="tab-create">
                 <i class="fas fa-plus-circle"></i> Nouvelle Conversation
             </button>
+            <a class="nav-tab" href="blocked.php">
+                <i class="fas fa-shield-alt"></i> Blocages
+            </a>
         </nav>
     </div>
 </header>
@@ -813,7 +821,7 @@ $conversations_filtrees = $stmt->fetchAll(PDO::FETCH_ASSOC);
 $(document).ready(function () {
 
     // ── Navigation par onglets ──────────────────────────────────
-    $('.nav-tab').on('click', function () {
+    $('.nav-tab[data-tab]').on('click', function () {
         const target = $(this).data('tab');
         $('.nav-tab').removeClass('active');
         $(this).addClass('active');
