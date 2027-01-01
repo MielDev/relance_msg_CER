@@ -5,6 +5,7 @@ error_reporting(E_ALL);
 
 session_start();
 require_once __DIR__ . '/connexion.php';
+require_once __DIR__ . '/essais.php';
 
 $current_utc_time = date('Y-m-d H:i:s');
 $user_login = $_SESSION['user_login'] ?? 'Visiteur';
@@ -17,10 +18,8 @@ if (empty($_SESSION['csrf_token'])) {
     $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
 }
 
-// Vérification du blocage IP (comparaison exacte, ligne par ligne)
-if (file_exists(BLOCKED_IPS_FILE)) {
-    $blocked_ips = file(BLOCKED_IPS_FILE, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES);
-    if (in_array($ip, $blocked_ips, true)) {
+// Vérification du blocage IP
+if (adresse_bloquee($ip)) {
         ?>
         <!DOCTYPE html>
         <html lang="fr">
@@ -253,11 +252,10 @@ if (file_exists(BLOCKED_IPS_FILE)) {
         </html>
         <?php
         exit();
-    }
 }
+
 // ── Mot de passe obligatoire avant tout accès aux données ─────────────────────
 if (empty($_SESSION['password_verified'])) {
-    $_SESSION['password_attempts'] = $_SESSION['password_attempts'] ?? 0;
     $erreur_connexion = '';
     // La page de connexion envoie le formulaire sans se recharger ; sans JavaScript, il part normalement.
     $veut_json = ($_SERVER['HTTP_ACCEPT'] ?? '') === 'application/json';
@@ -267,41 +265,49 @@ if (empty($_SESSION['password_verified'])) {
         exit();
     };
 
-    if ($_SERVER['REQUEST_METHOD'] === 'POST' && is_string($_POST['security_password'] ?? null)) {
-        if (!hash_equals($_SESSION['csrf_token'], (string) ($_POST['csrf_token'] ?? ''))) {
-            $erreur_connexion = 'Session expirée. Veuillez réessayer.';
-        } elseif (password_verify($_POST['security_password'], ADMIN_PASSWORD_HASH)) {
-            session_regenerate_id(true);
-            $_SESSION['password_verified'] = true;
-            $_SESSION['password_attempts'] = 0;
-            if ($veut_json) {
-                $repondre(['ouvert' => true]);
-            }
-            header('Location: index.php');
-            exit();
-        } else {
-            $_SESSION['password_attempts']++;
+    try {
+        if ($_SERVER['REQUEST_METHOD'] === 'POST' && is_string($_POST['security_password'] ?? null)) {
+            if (!hash_equals($_SESSION['csrf_token'], (string) ($_POST['csrf_token'] ?? ''))) {
+                $erreur_connexion = 'Session expirée. Veuillez réessayer.';
+            } else {
+                $essais_restants = compter_essai($ip);
 
-            if ($_SESSION['password_attempts'] >= MAX_LOGIN_ATTEMPTS) {
-                $info = json_encode(['ip' => $ip, 'time' => $current_utc_time, 'user' => $user_login]) . "\n";
-                file_put_contents(BLOCKED_IPS_JSON, $info, FILE_APPEND | LOCK_EX);
-                file_put_contents(BLOCKED_IPS_FILE, $ip . "\n", FILE_APPEND | LOCK_EX);
-                session_destroy();
-                if ($veut_json) {
-                    $repondre(['bloque' => true]);
+                if ($essais_restants !== null && password_verify($_POST['security_password'], ADMIN_PASSWORD_HASH)) {
+                    oublier_essais($ip);
+                    session_regenerate_id(true);
+                    $_SESSION['password_verified'] = true;
+                    if ($veut_json) {
+                        $repondre(['ouvert' => true]);
+                    }
+                    header('Location: index.php');
+                    exit();
                 }
-                header('Location: index.php'); // affiche la page « Accès Bloqué »
-                exit();
-            }
 
-            $erreur_connexion = 'Mot de passe incorrect. '
-                . (MAX_LOGIN_ATTEMPTS - $_SESSION['password_attempts'] === 1
+                if (!$essais_restants) {
+                    if ($essais_restants === 0) {
+                        bloquer_adresse($ip, $current_utc_time, $user_login);
+                    }
+                    session_destroy();
+                    if ($veut_json) {
+                        $repondre(['bloque' => true]);
+                    }
+                    header('Location: index.php'); // affiche la page « Accès Bloqué »
+                    exit();
+                }
+
+                $erreur_connexion = 'Mot de passe incorrect. ' . ($essais_restants === 1
                     ? 'Encore une erreur et votre adresse sera bloquée.'
-                    : 'Essais restants : ' . (MAX_LOGIN_ATTEMPTS - $_SESSION['password_attempts']) . '.');
+                    : "Essais restants : $essais_restants.");
+            }
         }
+        $essais_restants ??= essais_restants($ip);
+    } catch (RuntimeException $e) {
+        // Sans compteur, aucun mot de passe n'est accepté : la limite ne doit jamais sauter.
+        error_log($e->getMessage());
+        $erreur_connexion = 'Connexion impossible pour le moment. Prévenez l\'administrateur.';
+        $essais_restants = MAX_LOGIN_ATTEMPTS;
     }
 
-    $essais_restants = MAX_LOGIN_ATTEMPTS - $_SESSION['password_attempts'];
     if ($veut_json) {
         $repondre(['message' => $erreur_connexion, 'essais' => $essais_restants, 'csrf_token' => $_SESSION['csrf_token']]);
     }

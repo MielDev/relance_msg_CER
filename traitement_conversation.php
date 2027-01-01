@@ -6,6 +6,7 @@ error_reporting(E_ALL);
 
 session_start();
 require_once __DIR__ . '/connexion.php';
+require_once __DIR__ . '/essais.php';
 require_once __DIR__ . '/destinataires.php';
 
 $current_utc_time = date('Y-m-d H:i:s');
@@ -23,12 +24,9 @@ function getClientIP(): string {
 // ── Vérification du blocage IP ────────────────────────────────────────────────
 $ip = getClientIP();
 
-if (file_exists(BLOCKED_IPS_FILE)) {
-    $blocked_ips = file($blocked_ips_file = BLOCKED_IPS_FILE, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES);
-    if (in_array($ip, $blocked_ips, true)) {
-        renderBlockedPage($ip, $current_utc_time, $user_login);
-        exit();
-    }
+if (adresse_bloquee($ip)) {
+    renderBlockedPage($ip, $current_utc_time, $user_login);
+    exit();
 }
 
 // ── Mot de passe obligatoire : il se donne sur la page de connexion ────────────
