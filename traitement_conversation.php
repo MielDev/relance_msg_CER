@@ -31,55 +31,10 @@ if (file_exists(BLOCKED_IPS_FILE)) {
     }
 }
 
-// ── Initialisation du compteur de tentatives ──────────────────────────────────
-if (!isset($_SESSION['password_attempts'])) {
-    $_SESSION['password_attempts'] = 0;
-}
-
-// ── Authentification par mot de passe ─────────────────────────────────────────
+// ── Mot de passe obligatoire : il se donne sur la page de connexion ────────────
 if (empty($_SESSION['password_verified'])) {
-
-    if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['security_password'])) {
-
-        if (password_verify($_POST['security_password'], ADMIN_PASSWORD_HASH)) {
-            $_SESSION['password_verified'] = true;
-            $_SESSION['password_attempts'] = 0;
-            // Régénérer l'ID de session après authentification (fixation de session)
-            session_regenerate_id(true);
-            // Générer un token CSRF
-            if (empty($_SESSION['csrf_token'])) {
-                $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
-            }
-            header('Location: index.php');
-            exit();
-        } else {
-            $_SESSION['password_attempts']++;
-
-            if ($_SESSION['password_attempts'] >= MAX_LOGIN_ATTEMPTS) {
-                // Bloquer l'IP
-                $info = json_encode([
-                    'ip'   => $ip,
-                    'time' => $current_utc_time,
-                    'user' => $user_login,
-                ]) . "\n";
-                file_put_contents(BLOCKED_IPS_JSON, $info, FILE_APPEND | LOCK_EX);
-                file_put_contents(BLOCKED_IPS_FILE, $ip . "\n", FILE_APPEND | LOCK_EX);
-                session_destroy();
-                renderBlockedPage($ip, $current_utc_time, $user_login);
-                exit();
-            }
-
-            renderPasswordForm(MAX_LOGIN_ATTEMPTS - $_SESSION['password_attempts'], true);
-            exit();
-        }
-    } else {
-        // Afficher le formulaire de mot de passe
-        if (empty($_SESSION['csrf_token'])) {
-            $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
-        }
-        renderPasswordForm(MAX_LOGIN_ATTEMPTS - $_SESSION['password_attempts'], false);
-        exit();
-    }
+    header('Location: index.php');
+    exit();
 }
 
 // ── Génération du token CSRF si absent ────────────────────────────────────────
@@ -212,73 +167,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 // ═════════════════════════════════════════════════════════════════════════════
 // Fonctions de rendu
 // ═════════════════════════════════════════════════════════════════════════════
-
-function renderPasswordForm(int $attemptsLeft, bool $showError): void {
-    $error_html = $showError
-        ? '<div class="error-message"><i class="fas fa-exclamation-circle"></i> Mot de passe incorrect. Tentatives restantes : ' . $attemptsLeft . '</div>'
-        : '';
-    $attempts_html = $attemptsLeft < MAX_LOGIN_ATTEMPTS
-        ? '<div class="attempts-left"><i class="fas fa-info-circle"></i> ' . $attemptsLeft . ' tentatives restantes</div>'
-        : '';
-    ?>
-<!DOCTYPE html>
-<html lang="fr">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Vérification de Sécurité</title>
-    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
-    <style>
-        :root { --primary:#4CAF50; --error:#dc3545; --text:#2c3e50; --border:#e9ecef; --bg:#f8f9fa; }
-        * { margin:0; padding:0; box-sizing:border-box; }
-        body { font-family:'Segoe UI',system-ui,sans-serif; background:linear-gradient(135deg,#f5f7fa,#e4e9f2); min-height:100vh; display:flex; justify-content:center; align-items:center; color:var(--text); }
-        .container { width:100%; max-width:400px; padding:20px; }
-        .security-form { background:#fff; padding:2.5rem; border-radius:16px; box-shadow:0 8px 24px rgba(0,0,0,.1); animation:fadeIn .5s ease-in-out; }
-        @keyframes fadeIn { from{opacity:0;transform:translateY(-20px)} to{opacity:1;transform:translateY(0)} }
-        .form-header { text-align:center; margin-bottom:2rem; }
-        .form-header i { font-size:3rem; color:var(--primary); margin-bottom:1rem; display:block; }
-        .form-header h2 { font-size:1.5rem; font-weight:600; margin-bottom:.5rem; }
-        .form-header p { color:#6c757d; font-size:.9rem; }
-        .form-group { margin-bottom:1.5rem; position:relative; }
-        .form-group > i { position:absolute; left:1rem; top:50%; transform:translateY(-50%); color:#adb5bd; }
-        .form-control { width:100%; padding:1rem 1rem 1rem 2.5rem; border:2px solid var(--border); border-radius:8px; font-size:1rem; transition:all .3s; background:var(--bg); }
-        .form-control:focus { border-color:var(--primary); outline:none; box-shadow:0 0 0 4px rgba(76,175,80,.1); }
-        .submit-btn { width:100%; padding:1rem; background:var(--primary); color:#fff; border:none; border-radius:8px; font-size:1rem; font-weight:600; cursor:pointer; transition:all .3s; }
-        .submit-btn:hover { background:#43a047; transform:translateY(-1px); }
-        .error-message { background:#fff5f5; color:var(--error); padding:1rem; border-radius:8px; margin-bottom:1rem; border-left:4px solid var(--error); font-size:.9rem; }
-        .attempts-left { text-align:center; margin-top:1rem; font-size:.9rem; color:#6c757d; }
-    </style>
-</head>
-<body>
-<div class="container">
-    <form method="POST" class="security-form" id="securityForm">
-        <div class="form-header">
-            <i class="fas fa-shield-alt"></i>
-            <h2>Vérification de Sécurité</h2>
-            <p>Veuillez vous authentifier pour continuer</p>
-        </div>
-        <?= $error_html ?>
-        <div class="form-group">
-            <i class="fas fa-lock"></i>
-            <input type="password" name="security_password" class="form-control"
-                   placeholder="Entrez le mot de passe" required autocomplete="current-password">
-        </div>
-        <button type="submit" class="submit-btn">
-            <i class="fas fa-sign-in-alt"></i> Valider
-        </button>
-        <?= $attempts_html ?>
-    </form>
-</div>
-<script>
-document.getElementById('securityForm').addEventListener('submit', function() {
-    this.style.pointerEvents = 'none';
-    this.style.opacity = '0.7';
-});
-</script>
-</body>
-</html>
-    <?php
-}
 
 function renderBlockedPage(string $ip, string $time, string $user): void {
     ?>

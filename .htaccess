@@ -1,5 +1,5 @@
 # Interdire l'accès direct aux fichiers sensibles
-<FilesMatch "^(config\.php|connexion\.php|blocked_ips\.txt|blocked_ips_info\.json)$">
+<FilesMatch "^(config\.php|connexion\.php|page_connexion\.php|blocked_ips\.txt|blocked_ips_info\.json)$">
     Order allow,deny
     Deny from all
 </FilesMatch>

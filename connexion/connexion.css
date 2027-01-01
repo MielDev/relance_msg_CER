@@ -1,0 +1,553 @@
+/* Page de connexion : des conversations endormies, et un avion en papier pour les réveiller. */
+@font-face {
+  font-family: 'Bricolage Grotesque';
+  src: url('polices/bricolage-grotesque.woff2') format('woff2');
+  font-weight: 200 800;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Figtree';
+  src: url('polices/figtree.woff2') format('woff2');
+  font-weight: 300 900;
+  font-display: swap;
+}
+
+:root {
+  --nuit: #0b1838;
+  --nuit-basse: #2d4a86;
+  --papier: #ffffff;
+  --papier-ombre: #d3ddf0;
+  --encre: #14224a;
+  --encre-douce: #51608a;
+  --rouge: #c8342f;
+  --bleu: #2450c4;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+body,
+h1,
+h2,
+p {
+  margin: 0;
+}
+
+body {
+  background: var(--nuit);
+  color: #fff;
+  font-family: 'Figtree', system-ui, sans-serif;
+}
+
+.ciel {
+  position: relative;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  min-height: 100vh;
+  min-height: 100dvh;
+  padding: 24px 16px;
+  background: linear-gradient(var(--nuit) 20%, var(--nuit-basse));
+}
+
+.aube,
+.etoiles,
+.bulles {
+  position: absolute;
+  inset: 0;
+}
+
+/* Mot de passe accepté : le jour se lève. */
+.aube {
+  background:
+    radial-gradient(circle at 50% 104%, #fff6d8 0 9%, rgba(255, 214, 120, 0.75) 22%, transparent 55%),
+    linear-gradient(#5b9bea, #a9cdf7 55%, #ffd9a0);
+  opacity: 0;
+  transition: opacity 900ms ease;
+}
+
+.jour .aube {
+  opacity: 1;
+}
+
+.etoiles {
+  background:
+    radial-gradient(circle at 20% 30%, #fff 0 1px, transparent 1.6px) 0 0 / 230px 210px,
+    radial-gradient(circle at 70% 60%, rgba(255, 255, 255, 0.7) 0 1.2px, transparent 1.9px) 40px 60px / 310px 270px,
+    radial-gradient(circle at 45% 80%, rgba(255, 255, 255, 0.5) 0 0.8px, transparent 1.4px) 90px 20px / 170px 190px;
+  mask-image: linear-gradient(#000 30%, transparent 75%);
+  transition: opacity 500ms ease;
+}
+
+.jour .etoiles {
+  opacity: 0;
+}
+
+.nuages {
+  position: absolute;
+  bottom: -1px;
+  left: 0;
+  width: max(100%, 1000px);
+  height: clamp(60px, 12vh, 120px);
+  fill: #4467ab;
+  transition: fill 900ms ease;
+}
+
+.jour .nuages {
+  fill: #fff;
+}
+
+/* ── Conversations ─────────────────────────────────────────── */
+.bulle {
+  position: absolute;
+  top: var(--y);
+  left: var(--x);
+  width: var(--taille);
+  transform: translate(-50%, -50%);
+}
+
+.bulle svg {
+  display: block;
+  overflow: visible;
+  width: 100%;
+  animation: respirer 4.5s ease-in-out infinite;
+  transform-origin: 50% 100%;
+}
+
+.bulle:nth-child(2n) svg {
+  animation-delay: -2s;
+}
+
+.bulle:nth-child(3n) svg {
+  animation-delay: -3.2s;
+}
+
+@keyframes respirer {
+  50% {
+    transform: scale(1.03, 0.96);
+  }
+}
+
+.corps {
+  fill: #33508f;
+  transition: fill 300ms ease;
+}
+
+.dort,
+.eveil > path {
+  fill: none;
+  stroke: #a5b8e4;
+  stroke-width: 4;
+  stroke-linecap: round;
+}
+
+.eveil > path {
+  stroke: var(--encre);
+}
+
+.eveil {
+  fill: #fff;
+  opacity: 0;
+}
+
+.pupilles {
+  fill: var(--encre);
+}
+
+.bulle span {
+  position: absolute;
+  top: -4px;
+  right: 6%;
+  color: #a5b8e4;
+  font-weight: 700;
+  opacity: 0;
+  animation: ronfler 4.5s ease-out infinite;
+}
+
+.bulle span + span {
+  font-size: 1.35rem;
+  animation-delay: 1.3s;
+}
+
+@keyframes ronfler {
+  20% {
+    opacity: 0.9;
+  }
+
+  70%,
+  100% {
+    opacity: 0;
+    transform: translate(16px, -34px);
+  }
+}
+
+.bulle.reveillee .corps {
+  fill: var(--reveil);
+}
+
+.bulle.reveillee .eveil {
+  opacity: 1;
+}
+
+.bulle.reveillee :is(.dort, span) {
+  display: none;
+}
+
+.bulle.reveillee svg {
+  animation: sursaut 620ms cubic-bezier(0.3, 1.5, 0.5, 1);
+}
+
+@keyframes sursaut {
+  0% {
+    transform: scale(1.08, 0.82);
+  }
+
+  40% {
+    transform: translateY(-20px) scale(0.95, 1.08);
+  }
+}
+
+/* ── Accueil ───────────────────────────────────────────────── */
+.accueil,
+.lettre {
+  grid-area: 1 / 1;
+  position: relative;
+}
+
+.accueil {
+  align-self: start;
+  max-width: 600px;
+  margin-top: clamp(24px, 13vh, 130px);
+  text-align: center;
+  pointer-events: none;
+}
+
+.marque {
+  color: #c3d0ee;
+  font-weight: 600;
+}
+
+h1 {
+  margin-top: 10px;
+  font: 750 clamp(2.3rem, 6vw, 4.2rem) / 1.02 'Bricolage Grotesque', sans-serif;
+  letter-spacing: -0.03em;
+  text-wrap: balance;
+}
+
+html:not(.js) :is(.accueil, .vol, .prise, .consigne) {
+  display: none;
+}
+
+.js .accueil,
+.consigne {
+  transition: opacity 250ms ease, visibility 0s 250ms;
+}
+
+.ciel:not([data-etape='attente']) :is(.accueil, .consigne),
+.ciel.tire .consigne {
+  visibility: hidden;
+  opacity: 0;
+}
+
+.consigne {
+  position: absolute;
+  top: calc(62% + 84px);
+  right: 16px;
+  left: 16px;
+  color: #dbe4f8;
+  font-weight: 600;
+  text-align: center;
+  pointer-events: none;
+}
+
+/* ── Lettre ────────────────────────────────────────────────── */
+.lettre {
+  display: grid;
+  width: min(100%, 400px);
+  padding: 34px 32px 32px;
+  background: var(--papier);
+  color: var(--encre);
+  filter: drop-shadow(0 22px 34px rgba(4, 10, 30, 0.4));
+}
+
+/* Liseré des enveloppes « par avion ». */
+.lettre::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  padding: 9px;
+  background: repeating-linear-gradient(-45deg, var(--rouge) 0 14px, #fff 14px 26px, var(--bleu) 26px 40px, #fff 40px 52px);
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+  pointer-events: none;
+}
+
+/* Sans script, la lettre reste ouverte. */
+.js .ciel:not([data-etape='lettre']) .lettre {
+  visibility: hidden;
+}
+
+.timbres {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.timbre {
+  overflow: visible;
+  width: 36px;
+}
+
+.timbre rect {
+  fill: #dfe8fb;
+  stroke: #9db2e0;
+  stroke-width: 3;
+  stroke-dasharray: 0.1 5.2;
+  stroke-linecap: round;
+}
+
+.motif {
+  fill: var(--bleu);
+}
+
+.cachet {
+  fill: none;
+  stroke: var(--encre);
+  stroke-width: 2.4;
+  opacity: 0;
+}
+
+.timbre.annule .motif {
+  fill: #a9b4cc;
+}
+
+.timbre.annule .cachet {
+  opacity: 0.85;
+  animation: tamponner 260ms ease-in;
+}
+
+@keyframes tamponner {
+  0% {
+    opacity: 0;
+    transform: scale(1.8);
+    transform-origin: 20px 23px;
+  }
+}
+
+h2 {
+  margin-bottom: 22px;
+  font: 700 1.65rem / 1.12 'Bricolage Grotesque', sans-serif;
+  letter-spacing: -0.02em;
+}
+
+label {
+  margin-bottom: 7px;
+  font-weight: 600;
+}
+
+.champ {
+  position: relative;
+}
+
+.champ input {
+  width: 100%;
+  height: 50px;
+  padding: 0 52px 0 14px;
+  border: 1.5px solid #7f8db4;
+  border-radius: 6px;
+  background: #fff;
+  color: var(--encre);
+  font: inherit;
+  font-size: 1.06rem;
+}
+
+.champ input[aria-invalid='true'] {
+  border-color: var(--rouge);
+}
+
+.voir {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  width: 44px;
+  height: 44px;
+  padding: 11px;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  cursor: pointer;
+}
+
+.voir svg {
+  display: block;
+  fill: none;
+  stroke: var(--encre-douce);
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+
+.voir[aria-pressed='false'] .barre {
+  display: none;
+}
+
+/* Place gardée : le bouton ne bouge pas quand un message s'affiche. */
+.message {
+  min-height: 2.9em;
+  padding: 7px 0;
+  color: var(--encre-douce);
+  font-size: 0.95rem;
+  line-height: 1.4;
+}
+
+.message.erreur {
+  color: var(--rouge);
+  font-weight: 600;
+}
+
+.envoyer {
+  height: 50px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--bleu);
+  color: #fff;
+  font: inherit;
+  font-size: 1.05rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 160ms ease;
+}
+
+.envoyer:hover {
+  background: #193fa3;
+}
+
+:is(.lettre input, .lettre button):focus-visible {
+  outline: 3px solid rgba(36, 80, 196, 0.4);
+  outline-offset: 2px;
+}
+
+/* ── Avion ─────────────────────────────────────────────────── */
+.vol {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.avion {
+  filter: drop-shadow(0 10px 12px rgba(4, 10, 30, 0.35));
+}
+
+.ciel[data-etape='lettre'] .avion {
+  display: none;
+}
+
+.aile {
+  fill: var(--papier);
+}
+
+.aile.droite {
+  fill: #eef3fc;
+}
+
+.pli {
+  fill: var(--papier-ombre);
+}
+
+.pli.droite {
+  fill: #b9c8e6;
+}
+
+.trace,
+.visee {
+  fill: none;
+  stroke: #fff;
+  stroke-width: 2.5;
+  stroke-linecap: round;
+  stroke-dasharray: 1 10;
+}
+
+.trace {
+  opacity: 0.75;
+  transition: opacity 600ms ease;
+}
+
+.trace.efface {
+  opacity: 0;
+}
+
+.visee {
+  stroke: #ffd966;
+  stroke-width: 4;
+  stroke-dasharray: 1 13;
+}
+
+.prise {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 128px;
+  height: 128px;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  cursor: grab;
+  touch-action: none;
+}
+
+.prise:active {
+  cursor: grabbing;
+}
+
+.prise:focus-visible {
+  outline: 3px solid #ffd966;
+}
+
+.ciel:not([data-etape='attente']) .prise {
+  visibility: hidden;
+}
+
+@media (max-width: 760px) {
+  .bulle {
+    width: calc(var(--taille) * 0.62);
+  }
+
+  /* Loin du titre, de la consigne et de l'avion. Les places d'origine sont écrites dans la page. */
+  .bulle:nth-child(2) {
+    --x: 22% !important;
+    --y: 47% !important;
+  }
+
+  .bulle:nth-child(5) {
+    --x: 80% !important;
+    --y: 44% !important;
+  }
+
+  .bulle:nth-child(1),
+  .bulle:nth-child(4) {
+    --y: 8% !important;
+  }
+
+  .bulle:nth-child(3),
+  .bulle:nth-child(6) {
+    --y: 86% !important;
+  }
+
+  .lettre {
+    padding: 28px 24px 26px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}
