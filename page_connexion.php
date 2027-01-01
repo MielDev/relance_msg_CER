@@ -24,6 +24,7 @@ $conversations_endormies = [
     <meta name="theme-color" content="#0b1838">
     <title>CER — Connexion</title>
     <link rel="preload" href="connexion/polices/bricolage-grotesque.woff2" as="font" type="font/woff2" crossorigin>
+    <link rel="stylesheet" href="<?= $fichier('commun.css') ?>">
     <link rel="stylesheet" href="<?= $fichier('connexion.css') ?>">
     <script>document.documentElement.classList.add('js');</script>
     <script src="<?= $fichier('connexion.js') ?>" defer></script>

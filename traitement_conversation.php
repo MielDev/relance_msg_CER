@@ -30,8 +30,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         empty($_POST['csrf_token']) ||
         !hash_equals($_SESSION['csrf_token'], $_POST['csrf_token'])
     ) {
-        http_response_code(403);
-        die("Token de sécurité invalide. Veuillez recharger la page.");
+        repondre_json(403, ['message' => "Session expirée. Rechargez la page pour vous reconnecter."]);
     }
 
     if (isset($_POST['client_id']) && is_array($_POST['client_id'])) {
@@ -41,7 +40,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $expediteur_type   = 'moderateur'; // Valeur fixée côté serveur, jamais depuis $_POST
 
         if (!$profil_fictif_id || empty($contenu_message)) {
-            die("Erreur : données manquantes ou invalides.");
+            repondre_json(400, ['message' => 'Choisissez un profil et écrivez un message.']);
         }
 
         $pdo = connexionBDD();
@@ -119,16 +118,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             } catch (ModerateurInvalide $e) {
                 $pdo->rollBack();
                 error_log($e->getMessage());
-                http_response_code(409);
-                die(htmlspecialchars($e->getMessage()));
+                repondre_json(409, ['message' => $e->getMessage()]);
             } catch (PDOException $e) {
                 $pdo->rollBack();
                 error_log("Erreur création conversation client #$client_id : " . $e->getMessage());
-                die("Une erreur interne est survenue. Veuillez réessayer.");
+                repondre_json(500, ['message' => "Une erreur est survenue après $envois envoi(s). Vérifiez les conversations avant de recommencer."]);
             }
         }
 
-        $resultat = $envois > 0 ? 'Conversations créées avec succès !' : 'Aucun message envoyé.';
+        $resultat = match ($envois) {
+            0 => 'Aucun message envoyé.',
+            1 => 'Message envoyé à 1 client.',
+            default => "Message envoyé à $envois clients."
+        };
         if ($refuses['bloque'] > 0) {
             $resultat .= " Membres ignorés, car ils ont bloqué ce profil : {$refuses['bloque']}.";
         }
@@ -140,6 +142,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $resultat .= ' ' . MESSAGES_REFUS['profil'];
         }
 
-        echo '<script>alert(' . json_encode($resultat, JSON_UNESCAPED_UNICODE) . "); window.location.href='index.php';</script>";
+        repondre_json(200, ['message' => $resultat, 'envois' => $envois]);
     }
 }
+
+header('Location: index.php');

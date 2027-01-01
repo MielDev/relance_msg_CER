@@ -28,3 +28,11 @@ function formaterDate(?string $date): string {
         ->setTimezone(new DateTimeZone('Europe/Paris'))
         ->format('d/m/Y H:i');
 }
+
+/** Envoie une réponse JSON et s'arrête. */
+function repondre_json(int $code, array $reponse): never {
+    http_response_code($code);
+    header('Content-Type: application/json; charset=UTF-8');
+    echo json_encode($reponse, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
+    exit();
+}

@@ -6,14 +6,12 @@ require_once __DIR__ . '/destinataires.php';
 
 // ── 1. Authentification obligatoire ───────────────────────────────────────────
 if (empty($_SESSION['password_verified'])) {
-    http_response_code(403);
-    die("Accès interdit. Veuillez vous authentifier via la page principale.");
+    repondre_json(403, ['message' => "Session expirée. Rechargez la page pour vous reconnecter."]);
 }
 
 // ── 2. Méthode POST uniquement ─────────────────────────────────────────────────
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-    http_response_code(405);
-    die("Méthode non autorisée.");
+    repondre_json(405, ['message' => "Méthode non autorisée."]);
 }
 
 // ── 3. Vérification du token CSRF ─────────────────────────────────────────────
@@ -21,8 +19,7 @@ if (
     empty($_POST['csrf_token']) ||
     !hash_equals($_SESSION['csrf_token'], $_POST['csrf_token'])
 ) {
-    http_response_code(403);
-    die("Token de sécurité invalide. Veuillez recharger la page et réessayer.");
+    repondre_json(403, ['message' => "Session expirée. Rechargez la page pour vous reconnecter."]);
 }
 
 // ── 4. Validation des entrées ─────────────────────────────────────────────────
@@ -30,12 +27,10 @@ $conversation_id  = filter_input(INPUT_POST, 'conversation_id', FILTER_VALIDATE_
 $message_relance  = trim($_POST['message_relance'] ?? '');
 
 if (!$conversation_id || $conversation_id <= 0) {
-    http_response_code(400);
-    die("ID de conversation invalide.");
+    repondre_json(400, ['message' => "ID de conversation invalide."]);
 }
 if (strlen($message_relance) < 2) {
-    http_response_code(400);
-    die("Le message de relance est trop court.");
+    repondre_json(400, ['message' => "Le message de relance est trop court."]);
 }
 
 // ── 5. Connexion et traitement ─────────────────────────────────────────────────
@@ -47,8 +42,7 @@ try {
     $stmt->execute([':id' => $conversation_id]);
     $conversation = $stmt->fetch(PDO::FETCH_ASSOC);
     if (!$conversation) {
-        http_response_code(404);
-        die("Conversation introuvable.");
+        repondre_json(404, ['message' => "Conversation introuvable."]);
     }
 
     $pdo->beginTransaction();
@@ -56,8 +50,7 @@ try {
     $refus = motifRefus($pdo, (int) $conversation['client_id'], (int) $conversation['profil_fictif_id']);
     if ($refus !== null) {
         $pdo->rollBack();
-        http_response_code(409);
-        die(MESSAGES_REFUS[$refus] . " La relance n'a pas été envoyée.");
+        repondre_json(409, ['message' => MESSAGES_REFUS[$refus] . " La relance n'a pas été envoyée."]);
     }
 
     // Insérer le message de relance
@@ -84,19 +77,16 @@ try {
 
     $pdo->commit();
 
-    header("Location: index.php?success=1");
-    exit();
+    repondre_json(200, ['message' => 'Relance envoyée.']);
 
 } catch (ModerateurInvalide $e) {
     $pdo->rollBack();
     error_log($e->getMessage());
-    http_response_code(409);
-    die(htmlspecialchars($e->getMessage()));
+    repondre_json(409, ['message' => $e->getMessage()]);
 } catch (PDOException $e) {
     if ($pdo->inTransaction()) {
         $pdo->rollBack();
     }
     error_log("Erreur relance conversation #$conversation_id : " . $e->getMessage());
-    http_response_code(500);
-    die("Une erreur interne est survenue. Veuillez réessayer.");
+    repondre_json(500, ['message' => "Une erreur interne est survenue. Veuillez réessayer."]);
 }
